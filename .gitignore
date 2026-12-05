@@ -12,6 +12,7 @@ dist
 dist-ssr
 *.local
 *.apk
+!public/MR1-PDF-Studio.apk
 
 # Editor directories and files
 .vscode/*
