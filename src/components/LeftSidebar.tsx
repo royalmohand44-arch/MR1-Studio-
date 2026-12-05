@@ -12,6 +12,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   AnnotationItem,
@@ -30,6 +31,7 @@ import { extractPageTextSpans } from '../services/pdfEngine';
 
 interface LeftSidebarProps {
   isOpen: boolean;
+  onClose: () => void;
   activeTab: LeftSidebarTab;
   onChangeTab: (tab: LeftSidebarTab) => void;
   doc: StudioDocument;
@@ -105,6 +107,7 @@ const PageThumbnailPreview: React.FC<{
 
 export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   isOpen,
+  onClose,
   activeTab,
   onChangeTab,
   doc,
@@ -321,9 +324,35 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
     }
   };
 
+  const handleJumpAndAutoCloseMobile = (pageIndex: number) => {
+    onJumpToPage(pageIndex);
+    if (window.innerWidth < 1024) {
+      onClose();
+    }
+  };
+
   return (
-    <aside className="w-72 shrink-0 h-full bg-white/95 dark:bg-studio-900/95 border-e border-studio-200 dark:border-studio-800 flex flex-col z-20 select-none">
-      {/* Sidebar Mode Switcher */}
+    <>
+      {/* Mobile / Portrait-Tablet Backdrop */}
+      <div
+        onClick={onClose}
+        className="fixed inset-0 z-30 bg-black/45 backdrop-blur-xs lg:hidden"
+      />
+
+      <aside className="fixed lg:static inset-y-0 start-0 z-40 w-[84vw] max-w-[310px] lg:w-72 shrink-0 h-full bg-white/98 dark:bg-studio-900/98 border-e border-studio-200 dark:border-studio-800 flex flex-col shadow-floating lg:shadow-none select-none safe-top safe-bottom">
+        {/* Mobile Drawer Header */}
+        <div className="flex lg:hidden items-center justify-between px-3 py-2 border-b border-studio-200 dark:border-studio-800">
+          <span className="text-xs font-semibold truncate">{doc.name}</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-lg hover:bg-studio-100 dark:hover:bg-studio-800"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Sidebar Mode Switcher */}
       <div className="grid grid-cols-4 gap-1 p-2 border-b border-studio-200 dark:border-studio-800">
         {(
           [
@@ -440,7 +469,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                     }
                     setDraggedPageIdx(null);
                   }}
-                  onClick={() => onJumpToPage(idx)}
+                  onClick={() => handleJumpAndAutoCloseMobile(idx)}
                   className={`group rounded-xl p-2 border transition-all cursor-pointer ${
                     isCurrent
                       ? 'border-blue-500 bg-blue-500/8 dark:bg-blue-500/12 shadow-xs'
@@ -563,7 +592,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             bookmarkedPages.map(({ page, index }) => (
               <div
                 key={page.id}
-                onClick={() => onJumpToPage(index)}
+                onClick={() => handleJumpAndAutoCloseMobile(index)}
                 className="p-2.5 rounded-xl border border-studio-200 dark:border-studio-800 hover:border-blue-500 cursor-pointer space-y-1.5 bg-studio-50/50 dark:bg-studio-850/50"
               >
                 <div className="flex items-center justify-between">
@@ -722,8 +751,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                 onClick={() => {
                   if (res.kind === 'annotation' && res.annotationId) {
                     onSelectAnnotationFromList(res.pageIndex, res.pageId, res.annotationId);
+                    if (window.innerWidth < 1024) onClose();
                   } else {
-                    onJumpToPage(res.pageIndex);
+                    handleJumpAndAutoCloseMobile(res.pageIndex);
                     onHighlightSearchMatch(res.pageIndex, res.rect);
                   }
                 }}
@@ -752,5 +782,6 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         </div>
       )}
     </aside>
+    </>
   );
 };

@@ -9,6 +9,9 @@ import {
   FilePlus,
   FileText,
   FolderOpen,
+  Hand,
+  PenTool,
+  Smartphone,
   Sparkles,
   UploadCloud,
 } from 'lucide-react';
@@ -33,7 +36,12 @@ import {
   WorkspaceViewMode,
 } from './types/studio';
 import { t } from './i18n/translations';
-import { DEFAULT_TOOL_ORDER, DEFAULT_TOOL_SETTINGS } from './constants/defaults';
+import {
+  ANDROID_APK_DOWNLOAD_URL,
+  DEFAULT_TOOL_ORDER,
+  DEFAULT_TOOL_SETTINGS,
+  isRunningInsideAndroidApk,
+} from './constants/defaults';
 import { generateSampleFillableFormPdf } from './services/acroFormService';
 import { OcrPageResult } from './services/ocrService';
 import {
@@ -95,6 +103,18 @@ function cloneSnapshot(
     pages: structuredClone(pages),
     annotationsByPage: structuredClone(annotationsByPage),
   };
+}
+
+function computeResponsiveFitZoom(pageWidth = 595.28): number {
+  if (typeof window === 'undefined') return 1;
+  const vw = window.innerWidth;
+  if (vw < 640) {
+    return +Math.max(0.35, Math.min(1.1, (vw - 20) / pageWidth)).toFixed(2);
+  }
+  if (vw < 1024) {
+    return +Math.max(0.5, Math.min(1.25, (vw - 48) / pageWidth)).toFixed(2);
+  }
+  return 1.08;
 }
 
 export const App: React.FC = () => {
@@ -226,12 +246,40 @@ export const App: React.FC = () => {
       importedPdfs: {},
       pages,
       annotationsByPage: {},
-      zoom: window.innerWidth < 768 ? 0.62 : 1.08,
+      zoom: computeResponsiveFitZoom(pages[0]?.width || 595.28),
       currentPageIndex: 0,
       layoutMode: 'continuous',
     };
     setDocuments((prev) => [...prev, sampleDoc]);
     setActiveDocId(sampleDoc.id);
+  }, []);
+
+  // Automatically adapt PDF zoom & sidebar when phone/tablet screen rotates or resizes
+  useEffect(() => {
+    let lastWidth = window.innerWidth;
+    const handleViewportAdapt = () => {
+      const vw = window.innerWidth;
+      if (Math.abs(vw - lastWidth) < 24) return;
+      lastWidth = vw;
+      if (vw < 1024) {
+        setSidebarOpen(false);
+        setDocuments((prev) =>
+          prev.map((d) => {
+            const p = d.pages[d.currentPageIndex] ?? d.pages[0];
+            if (!p) return d;
+            const { width: pw } = getOrientedPageDimensions(p);
+            return { ...d, zoom: computeResponsiveFitZoom(pw) };
+          })
+        );
+      }
+    };
+
+    window.addEventListener('resize', handleViewportAdapt);
+    window.addEventListener('orientationchange', handleViewportAdapt);
+    return () => {
+      window.removeEventListener('resize', handleViewportAdapt);
+      window.removeEventListener('orientationchange', handleViewportAdapt);
+    };
   }, []);
 
   // Hydrate Workspace from IndexedDB on initial mount
@@ -523,7 +571,7 @@ export const App: React.FC = () => {
           importedPdfs: {},
           pages,
           annotationsByPage: {},
-          zoom: window.innerWidth < 768 ? 0.65 : 1.05,
+          zoom: computeResponsiveFitZoom(pages[0]?.width || 595.28),
           currentPageIndex: 0,
           layoutMode: 'continuous',
         };
@@ -1206,7 +1254,7 @@ export const App: React.FC = () => {
         pages,
         annotationsByPage: {},
         formValues: {},
-        zoom: window.innerWidth < 768 ? 0.62 : 1.08,
+        zoom: computeResponsiveFitZoom(pages[0]?.width || 595.28),
         currentPageIndex: 0,
         layoutMode: 'continuous',
       };
@@ -1629,7 +1677,7 @@ export const App: React.FC = () => {
         if (e.currentTarget === e.target) setIsDraggingFile(false);
       }}
       onDrop={handleDropFiles}
-      className="h-screen w-screen flex flex-col bg-studio-100 dark:bg-studio-950 text-studio-900 dark:text-studio-100 overflow-hidden relative"
+      className="h-[100dvh] w-screen flex flex-col bg-studio-100 dark:bg-studio-950 text-studio-900 dark:text-studio-100 overflow-hidden relative"
     >
       {/* Hidden File Inputs */}
       <input
@@ -1807,6 +1855,7 @@ export const App: React.FC = () => {
         {activeDoc && viewMode === 'normal' && (
           <LeftSidebar
             isOpen={sidebarOpen}
+            onClose={() => setSidebarOpen(false)}
             activeTab={sidebarTab}
             onChangeTab={setSidebarTab}
             doc={activeDoc}
@@ -1843,13 +1892,13 @@ export const App: React.FC = () => {
           onTouchEnd={handleTouchEndPinch}
           className={`flex-1 overflow-auto relative ${
             viewMode === 'presentation'
-              ? 'bg-black flex items-center justify-center p-4'
-              : 'bg-studio-200/75 dark:bg-studio-950 px-4 sm:px-8 py-8 pb-28'
+              ? 'bg-black flex items-center justify-center p-2 sm:p-4'
+              : 'bg-studio-200/75 dark:bg-studio-950 px-2 sm:px-8 py-4 sm:py-8 pb-24 sm:pb-28'
           }`}
         >
           {!activeDoc ? (
             /* Empty Launchpad State when all tabs are closed */
-            <div className="max-w-xl mx-auto mt-14 p-8 rounded-3xl bg-white dark:bg-studio-900 border border-studio-200 dark:border-studio-800 shadow-floating text-center space-y-6">
+            <div className="max-w-xl mx-auto mt-4 sm:mt-14 p-5 sm:p-8 rounded-3xl bg-white dark:bg-studio-900 border border-studio-200 dark:border-studio-800 shadow-floating text-center space-y-5 sm:space-y-6">
               <div className="w-14 h-14 rounded-2xl bg-studio-950 dark:bg-white text-white dark:text-studio-950 font-bold text-xl flex items-center justify-center mx-auto shadow-md">
                 MR1
               </div>
@@ -1912,6 +1961,17 @@ export const App: React.FC = () => {
                   <span>{t(language, 'openProjectFile')}</span>
                 </button>
               </div>
+
+              {!isRunningInsideAndroidApk() && (
+                <a
+                  href={ANDROID_APK_DOWNLOAD_URL}
+                  download="MR1-PDF-Studio.apk"
+                  className="w-full p-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-all"
+                >
+                  <Smartphone className="w-4 h-4" />
+                  <span>{t(language, 'downloadAndroidApk')}</span>
+                </a>
+              )}
 
               <div className="pt-3 border-t border-studio-200 dark:border-studio-800 flex items-center justify-center gap-2 text-[11px] text-studio-400">
                 <FileText className="w-3.5 h-3.5" />
@@ -1987,6 +2047,35 @@ export const App: React.FC = () => {
           )}
         </main>
       </div>
+
+      {/* Mobile Quick Touch Scroll / Draw Pill (1-thumb PDF scrolling on phones!) */}
+      {activeDoc && viewMode === 'normal' && (
+        <button
+          type="button"
+          onClick={() =>
+            handleUpdateToolSettings({
+              activeTool: toolSettings.activeTool === 'hand' ? 'pen' : 'hand',
+            })
+          }
+          className={`sm:hidden fixed end-3 z-30 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom,0px))+4.1rem)] px-3 py-2 rounded-full shadow-floating border text-xs font-semibold flex items-center gap-1.5 transition-all ${
+            toolSettings.activeTool === 'hand'
+              ? 'bg-emerald-600 text-white border-emerald-500'
+              : 'bg-studio-900/90 text-white border-white/15'
+          }`}
+        >
+          {toolSettings.activeTool === 'hand' ? (
+            <>
+              <Hand className="w-3.5 h-3.5" />
+              <span>{t(language, 'touchScrollMode')}</span>
+            </>
+          ) : (
+            <>
+              <PenTool className="w-3.5 h-3.5 text-blue-400" />
+              <span>{t(language, 'touchDrawMode')}</span>
+            </>
+          )}
+        </button>
+      )}
 
       {/* Customizable Floating Drawing & Annotation Toolbar */}
       {activeDoc && viewMode === 'normal' && (

@@ -278,6 +278,12 @@ export const translations = {
     // Feature 4: Interactive PDF AcroForms
     sampleFormPdf: 'Sample Fillable Form PDF',
     formFieldsBanner: 'Interactive PDF Form detected — fill fields directly on the page; values save into the exported PDF.',
+
+    // Mobile Responsive & Android APK
+    downloadAndroidApk: 'Download Android App (APK)',
+    moreTools: 'More Studio Tools',
+    touchScrollMode: 'Touch Scroll',
+    touchDrawMode: 'Draw / Edit',
   },
   ar: {
     brand: 'MR1',
@@ -556,6 +562,12 @@ export const translations = {
     // Feature 4: Interactive PDF AcroForms
     sampleFormPdf: 'نموذج استمارة تفاعلية تجريبية',
     formFieldsBanner: 'تم اكتشاف حقول استمارة PDF تفاعلية — يمكنك الكتابة والاختيار مباشرة داخل الحقول وسيتم حفظها في الملف المصدَّر.',
+
+    // Mobile Responsive & Android APK
+    downloadAndroidApk: 'تحميل تطبيق الأندرويد (APK)',
+    moreTools: 'المزيد من الأدوات',
+    touchScrollMode: 'تمرير باللمس',
+    touchDrawMode: 'رسم وتحديد',
   },
 } as const;
 
