@@ -4,6 +4,9 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
+  Cloud,
+  CloudUpload,
   Columns2,
   Download,
   FilePlus,
@@ -19,6 +22,8 @@ import {
   Printer,
   RotateCw,
   Rows3,
+  ScanText,
+  Stamp,
   Sun,
   X,
   ZoomIn,
@@ -60,6 +65,12 @@ interface TopBarProps {
   onToggleLanguage: () => void;
   onPrint: () => void;
   onOpenExportModal: () => void;
+  cloudUserEmail: string | null;
+  onOpenCloudModal: () => void;
+  onOpenOcrModal: () => void;
+  onOpenSignatureModal: () => void;
+  onCreateSampleForm: () => void;
+  onSaveSharedEdits: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -89,6 +100,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleLanguage,
   onPrint,
   onOpenExportModal,
+  cloudUserEmail,
+  onOpenCloudModal,
+  onOpenOcrModal,
+  onOpenSignatureModal,
+  onCreateSampleForm,
+  onSaveSharedEdits,
 }) => {
   const [renamingDocId, setRenamingDocId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -233,6 +250,32 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
           </div>
 
+          {/* Collaborative Shared Link Save Button */}
+          {activeDoc?.sharedFromToken && activeDoc?.shareAllowEdit && (
+            <button
+              type="button"
+              onClick={onSaveSharedEdits}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1 transition-colors"
+            >
+              <CloudUpload className="w-3.5 h-3.5" />
+              <span>{t(language, 'saveSharedChanges')}</span>
+            </button>
+          )}
+
+          {/* Cloud Sync & Share Button */}
+          <button
+            type="button"
+            onClick={onOpenCloudModal}
+            className="relative px-2 py-1 rounded-lg text-[11px] font-semibold bg-studio-100 dark:bg-studio-800 hover:bg-studio-200 dark:hover:bg-studio-700 flex items-center gap-1.5 transition-colors"
+            title={t(language, 'cloudAccount')}
+          >
+            <Cloud className="w-3.5 h-3.5 text-blue-500" />
+            <span className="hidden sm:inline">{t(language, 'cloudSync')}</span>
+            {cloudUserEmail && (
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            )}
+          </button>
+
           {/* Language AR / EN Switch */}
           <button
             type="button"
@@ -308,6 +351,16 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             <FilePlus className="w-3.5 h-3.5 text-emerald-500" />
             <span className="hidden md:inline">{t(language, 'newNotebook')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onCreateSampleForm}
+            title={t(language, 'sampleFormPdf')}
+            className="px-2.5 py-1.5 rounded-xl bg-studio-100 dark:bg-studio-800 hover:bg-studio-200 dark:hover:bg-studio-700 text-xs font-medium flex items-center gap-1.5 transition-colors"
+          >
+            <ClipboardList className="w-3.5 h-3.5 text-indigo-500" />
+            <span className="hidden xl:inline">{t(language, 'sampleFormPdf')}</span>
           </button>
         </div>
 
@@ -424,9 +477,29 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         )}
 
-        {/* Right Cluster: Reading Mode, Presentation Mode, Print, Export PDF */}
+        {/* Right Cluster: OCR, Signatures, Reading Mode, Presentation Mode, Print, Export PDF */}
         {activeDoc && (
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenOcrModal}
+              title={t(language, 'ocrTool')}
+              className="px-2.5 py-1.5 rounded-xl bg-studio-100 dark:bg-studio-800 hover:bg-studio-200 dark:hover:bg-studio-700 flex items-center gap-1.5 text-xs font-medium"
+            >
+              <ScanText className="w-3.5 h-3.5 text-emerald-500" />
+              <span className="hidden lg:inline">{t(language, 'ocrTool')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenSignatureModal}
+              title={t(language, 'sigModalTitle')}
+              className="px-2.5 py-1.5 rounded-xl bg-studio-100 dark:bg-studio-800 hover:bg-studio-200 dark:hover:bg-studio-700 hidden sm:flex items-center gap-1.5 text-xs font-medium"
+            >
+              <Stamp className="w-3.5 h-3.5 text-blue-500" />
+              <span className="hidden 2xl:inline">{t(language, 'tool_signature')}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => onChangeViewMode('reading')}

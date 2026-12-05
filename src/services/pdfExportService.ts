@@ -1,5 +1,10 @@
 import { degrees, PDFDocument } from 'pdf-lib';
 import { AnnotationItem, PageDescriptor, StudioDocument } from '../types/studio';
+import {
+  extractPageFormWidgets,
+  renderFormWidgetsOnCanvas,
+  writeFormValuesToPdfLib,
+} from './acroFormService';
 import { drawPaperBackgroundCanvas, drawPaperBackgroundPdfLib } from './paperRenderer';
 import { getOrientedPageDimensions, renderPdfPageToCanvas } from './pdfEngine';
 import { preloadAnnotationImage, renderAnnotationsLayer } from './shapeAndAnnotationRenderer';
@@ -132,6 +137,21 @@ export async function renderCompositePageCanvas(
         1
       );
       ctx.drawImage(pdfCanvas, 0, 0, outCanvas.width, outCanvas.height);
+
+      if (doc.formValues && Object.keys(doc.formValues).length > 0) {
+        try {
+          const widgets = await extractPageFormWidgets(
+            doc.id,
+            page.sourcePdfId,
+            srcBytes,
+            page.sourcePageIndex,
+            page.rotation
+          );
+          renderFormWidgetsOnCanvas(ctx, widgets, doc.formValues, renderScale);
+        } catch {
+          // ignore
+        }
+      }
     } else {
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
@@ -187,15 +207,20 @@ export async function exportStudioPdf(
   outPdf.setProducer('MR1 PDF Studio');
   outPdf.setCreator('MR1 PDF Studio');
 
-  // Cache loaded source PDFDocuments for standard vector-preserving mode
-  const loadedSourceDocs = new Map<string, PDFDocument>();
+  // Cache loaded source PDFDocuments & Unicode form fields for standard vector-preserving mode
+  const loadedSourceDocs = new Map<string, { pdfDoc: PDFDocument; unicodeFields: Set<string> }>();
 
-  const loadSrcPdfDoc = async (sourceId: string, bytes: Uint8Array): Promise<PDFDocument> => {
+  const loadSrcPdfDoc = async (
+    sourceId: string,
+    bytes: Uint8Array
+  ): Promise<{ pdfDoc: PDFDocument; unicodeFields: Set<string> }> => {
     const cached = loadedSourceDocs.get(sourceId);
     if (cached) return cached;
     const loaded = await PDFDocument.load(bytes.slice(), { ignoreEncryption: true });
-    loadedSourceDocs.set(sourceId, loaded);
-    return loaded;
+    const unicodeFields = writeFormValuesToPdfLib(loaded, doc.formValues ?? {}, false);
+    const entry = { pdfDoc: loaded, unicodeFields };
+    loadedSourceDocs.set(sourceId, entry);
+    return entry;
   };
 
   for (let i = 0; i < indices.length; i++) {
@@ -228,15 +253,26 @@ export async function exportStudioPdf(
     if (page.sourceType === 'pdf') {
       const srcBytes = getPdfBytesForPage(doc, page);
       if (srcBytes) {
-        const srcDoc = await loadSrcPdfDoc(page.sourcePdfId, srcBytes);
+        const { pdfDoc: srcDoc, unicodeFields } = await loadSrcPdfDoc(page.sourcePdfId, srcBytes);
         const [copiedPage] = await outPdf.copyPages(srcDoc, [page.sourcePageIndex]);
         const intrinsicAngle = copiedPage.getRotation().angle || 0;
         const totalAngle = ((intrinsicAngle + page.rotation) % 360 + 360) % 360;
         copiedPage.setRotation(degrees(totalAngle));
         outPdf.addPage(copiedPage);
 
-        // Draw optional study paper ruling + annotations overlay if present
-        if (annotations.length > 0 || page.paperStyle !== 'none') {
+        const pageWidgets =
+          unicodeFields.size > 0
+            ? await extractPageFormWidgets(
+                doc.id,
+                page.sourcePdfId,
+                srcBytes,
+                page.sourcePageIndex,
+                page.rotation
+              ).catch(() => [])
+            : [];
+
+        // Draw optional study paper ruling + Unicode form values + annotations overlay if present
+        if (annotations.length > 0 || page.paperStyle !== 'none' || pageWidgets.length > 0) {
           const exportScale = 2.4;
           const overlayCanvas = document.createElement('canvas');
           overlayCanvas.width = Math.max(1, Math.round(orientedW * exportScale));
@@ -253,6 +289,15 @@ export async function exportStudioPdf(
                 page.paperStyle,
                 page.paperColor,
                 false
+              );
+            }
+            if (pageWidgets.length > 0 && doc.formValues) {
+              renderFormWidgetsOnCanvas(
+                octx,
+                pageWidgets,
+                doc.formValues,
+                exportScale,
+                unicodeFields
               );
             }
             if (annotations.length > 0) {

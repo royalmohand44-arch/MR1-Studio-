@@ -19,6 +19,7 @@ import {
   InkBrushType,
   Language,
   PageDescriptor,
+  PdfFormFieldWidget,
   PdfNativeTextSpan,
   Point2D,
   Rect2D,
@@ -35,6 +36,7 @@ import {
 } from '../types/studio';
 import { t } from '../i18n/translations';
 import { STUDY_CATEGORY_META } from '../constants/defaults';
+import { extractPageFormWidgets } from '../services/acroFormService';
 import { drawPaperBackgroundCanvas } from '../services/paperRenderer';
 import {
   extractPageTextSpans,
@@ -83,6 +85,7 @@ interface PageSurfaceProps {
   onLayerOrderSelected: (dir: 'forward' | 'backward') => void;
   onDeleteSelected: () => void;
   onSetCategorySelected: (cat: StudyCategory) => void;
+  onChangeFormField: (fieldName: string, value: string | boolean) => void;
   onPageBecomeVisible?: (pageIndex: number) => void;
 }
 
@@ -116,6 +119,7 @@ export const PageSurface: React.FC<PageSurfaceProps> = ({
   onLayerOrderSelected,
   onDeleteSelected,
   onSetCategorySelected,
+  onChangeFormField,
   onPageBecomeVisible,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -126,6 +130,7 @@ export const PageSurface: React.FC<PageSurfaceProps> = ({
 
   const [isNearViewport, setIsNearViewport] = useState(pageIndex < 3);
   const [nativeSpans, setNativeSpans] = useState<PdfNativeTextSpan[]>([]);
+  const [formWidgets, setFormWidgets] = useState<PdfFormFieldWidget[]>([]);
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [showTagMenu, setShowTagMenu] = useState(false);
   const [imageReadyTick, setImageReadyTick] = useState(0);
@@ -260,6 +265,42 @@ export const PageSurface: React.FC<PageSurfaceProps> = ({
     page.rotation,
     sourcePdfBytes,
     zoom,
+  ]);
+
+  const combinedTextSpans = useMemo(
+    () => [...nativeSpans, ...(doc.ocrSpansByPage?.[page.id] ?? [])],
+    [nativeSpans, doc.ocrSpansByPage, page.id]
+  );
+
+  // Extract Interactive PDF AcroForm Widgets when near viewport
+  useEffect(() => {
+    if (!isNearViewport || page.sourceType !== 'pdf' || !sourcePdfBytes) {
+      setFormWidgets([]);
+      return;
+    }
+    let cancelled = false;
+    extractPageFormWidgets(
+      doc.id,
+      page.sourcePdfId,
+      sourcePdfBytes,
+      page.sourcePageIndex,
+      page.rotation
+    )
+      .then((widgets) => {
+        if (!cancelled) setFormWidgets(widgets);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isNearViewport,
+    doc.id,
+    page.sourceType,
+    page.sourcePdfId,
+    page.sourcePageIndex,
+    page.rotation,
+    sourcePdfBytes,
   ]);
 
   // Extract native PDF text spans when needed for Edit PDF Text or Text Markup
@@ -1382,7 +1423,7 @@ export const PageSurface: React.FC<PageSurfaceProps> = ({
 
       if (rw < 4 && rh < 4) return;
 
-      const hitSpans = nativeSpans.filter(
+      const hitSpans = combinedTextSpans.filter(
         (s) =>
           s.x < rx + rw &&
           s.x + s.width > rx &&
@@ -1698,10 +1739,129 @@ export const PageSurface: React.FC<PageSurfaceProps> = ({
             className="absolute inset-0 pointer-events-none z-20"
           />
 
-          {/* Native PDF Text Inspection Layer (Active when 'editPdfText' is selected) */}
+          {/* Interactive PDF AcroForms Layer (TextFields, Multiline, Checkboxes, Radio, Dropdowns) */}
+          {formWidgets.length > 0 && viewMode === 'normal' && (
+            <div
+              className={`absolute inset-0 z-15 ${
+                toolSettings.activeTool === 'select' || toolSettings.activeTool === 'hand'
+                  ? 'pointer-events-auto'
+                  : 'pointer-events-none'
+              }`}
+            >
+              {formWidgets.map((w) => {
+                const currentVal =
+                  doc.formValues && w.fieldName in doc.formValues
+                    ? doc.formValues[w.fieldName]
+                    : w.defaultValue;
+
+                const commonStyle: React.CSSProperties = {
+                  left: w.x * zoom,
+                  top: w.y * zoom,
+                  width: w.width * zoom,
+                  height: w.height * zoom,
+                  fontSize: Math.max(9, Math.min(14, w.height * 0.56)) * zoom,
+                };
+
+                if (w.fieldType === 'checkbox') {
+                  const isChecked = currentVal === true || currentVal === 'true';
+                  return (
+                    <label
+                      key={w.id}
+                      style={commonStyle}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      title={w.fieldName}
+                      className="absolute flex items-center justify-center bg-blue-500/8 hover:bg-blue-500/16 border border-blue-500/40 rounded-[3px] cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        disabled={w.readOnly}
+                        checked={isChecked}
+                        onChange={(e) => onChangeFormField(w.fieldName, e.target.checked)}
+                        className="w-[82%] h-[82%] accent-blue-600 cursor-pointer"
+                      />
+                    </label>
+                  );
+                }
+
+                if (w.fieldType === 'radio') {
+                  const isSelected = String(currentVal ?? '') === String(w.buttonValue ?? '');
+                  return (
+                    <label
+                      key={w.id}
+                      style={commonStyle}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      title={w.fieldName}
+                      className="absolute flex items-center justify-center bg-blue-500/8 hover:bg-blue-500/16 border border-blue-500/40 rounded-full cursor-pointer"
+                    >
+                      <input
+                        type="radio"
+                        name={`${doc.id}-${w.fieldName}`}
+                        disabled={w.readOnly}
+                        checked={isSelected}
+                        onChange={() => onChangeFormField(w.fieldName, w.buttonValue || 'Yes')}
+                        className="w-[80%] h-[80%] accent-blue-600 cursor-pointer"
+                      />
+                    </label>
+                  );
+                }
+
+                if (w.fieldType === 'select') {
+                  return (
+                    <select
+                      key={w.id}
+                      disabled={w.readOnly}
+                      value={String(currentVal ?? '')}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onChange={(e) => onChangeFormField(w.fieldName, e.target.value)}
+                      style={commonStyle}
+                      className="absolute bg-blue-50/85 hover:bg-blue-50 focus:bg-white text-slate-900 border border-blue-500/45 focus:border-blue-600 rounded-[3px] px-1.5 outline-none select-text"
+                    >
+                      <option value="">—</option>
+                      {(w.options || []).map((opt, idx) => (
+                        <option key={`${opt.exportValue}-${idx}`} value={opt.exportValue}>
+                          {opt.displayValue || opt.exportValue}
+                        </option>
+                      ))}
+                    </select>
+                  );
+                }
+
+                if (w.multiLine) {
+                  return (
+                    <textarea
+                      key={w.id}
+                      dir="auto"
+                      readOnly={w.readOnly}
+                      value={String(currentVal ?? '')}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onChange={(e) => onChangeFormField(w.fieldName, e.target.value)}
+                      style={commonStyle}
+                      className="absolute bg-blue-50/75 hover:bg-blue-50/90 focus:bg-white text-slate-900 border border-blue-500/40 focus:border-blue-600 rounded-[3px] p-1.5 resize-none outline-none leading-snug select-text"
+                    />
+                  );
+                }
+
+                return (
+                  <input
+                    key={w.id}
+                    type="text"
+                    dir="auto"
+                    readOnly={w.readOnly}
+                    value={String(currentVal ?? '')}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onChange={(e) => onChangeFormField(w.fieldName, e.target.value)}
+                    style={commonStyle}
+                    className="absolute bg-blue-50/75 hover:bg-blue-50/90 focus:bg-white text-slate-900 border border-blue-500/40 focus:border-blue-600 rounded-[3px] px-1.5 outline-none select-text"
+                  />
+                );
+              })}
+            </div>
+          )}
+
+          {/* Native & OCR PDF Text Inspection Layer (Active when 'editPdfText' is selected) */}
           {toolSettings.activeTool === 'editPdfText' && viewMode === 'normal' && (
             <div className="absolute inset-0 z-25">
-              {nativeSpans.map((span) => (
+              {combinedTextSpans.map((span) => (
                 <button
                   key={span.id}
                   type="button"

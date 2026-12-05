@@ -30,6 +30,7 @@ import {
   Sigma,
   Sparkles,
   Square,
+  Stamp,
   StickyNote,
   Strikethrough,
   Triangle,
@@ -79,6 +80,7 @@ interface FloatingToolbarProps {
   onUndo: () => void;
   onRedo: () => void;
   onTriggerImageUpload: () => void;
+  onOpenSignatureModal: () => void;
 }
 
 const TOOL_ICON_MAP: Record<PrimaryToolId, React.ComponentType<{ className?: string }>> = {
@@ -97,6 +99,7 @@ const TOOL_ICON_MAP: Record<PrimaryToolId, React.ComponentType<{ className?: str
   stickyNote: StickyNote,
   math: Sigma,
   image: ImageIcon,
+  signature: Stamp,
 };
 
 export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
@@ -115,6 +118,7 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
   onUndo,
   onRedo,
   onTriggerImageUpload,
+  onOpenSignatureModal,
 }) => {
   const [popoverOpen, setPopoverOpen] = useState<boolean>(false);
   const [customizeOpen, setCustomizeOpen] = useState<boolean>(false);
@@ -139,6 +143,13 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
     if (id === 'image') {
       onUpdateSettings({ activeTool: 'image' });
       onTriggerImageUpload();
+      setPopoverOpen(false);
+      return;
+    }
+
+    if (id === 'signature') {
+      onUpdateSettings({ activeTool: 'select' });
+      onOpenSignatureModal();
       setPopoverOpen(false);
       return;
     }

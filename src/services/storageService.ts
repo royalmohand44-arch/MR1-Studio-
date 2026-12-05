@@ -137,6 +137,9 @@ interface SerializedProjectBundle {
   importedPdfsB64: Record<string, string>;
   pages: StudioDocument['pages'];
   annotationsByPage: StudioDocument['annotationsByPage'];
+  formValues?: StudioDocument['formValues'];
+  ocrSpansByPage?: StudioDocument['ocrSpansByPage'];
+  ocrTextByPage?: StudioDocument['ocrTextByPage'];
   zoom: number;
   layoutMode: StudioDocument['layoutMode'];
 }
@@ -156,6 +159,9 @@ export function serializeProjectFile(doc: StudioDocument): Blob {
     importedPdfsB64,
     pages: doc.pages,
     annotationsByPage: doc.annotationsByPage,
+    formValues: doc.formValues,
+    ocrSpansByPage: doc.ocrSpansByPage,
+    ocrTextByPage: doc.ocrTextByPage,
     zoom: doc.zoom,
     layoutMode: doc.layoutMode,
   };
@@ -186,6 +192,9 @@ export async function parseProjectFile(file: File): Promise<StudioDocument> {
     importedPdfs,
     pages: parsed.pages,
     annotationsByPage: parsed.annotationsByPage || {},
+    formValues: parsed.formValues || {},
+    ocrSpansByPage: parsed.ocrSpansByPage || {},
+    ocrTextByPage: parsed.ocrTextByPage || {},
     zoom: parsed.zoom || 1,
     currentPageIndex: 0,
     layoutMode: parsed.layoutMode || 'continuous',

@@ -15,6 +15,7 @@ export const DEFAULT_TOOL_ORDER: PrimaryToolId[] = [
   'textMarkup',
   'stickyNote',
   'math',
+  'signature',
   'image',
 ];
 

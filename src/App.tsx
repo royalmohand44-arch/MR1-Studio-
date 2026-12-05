@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { User } from '@supabase/supabase-js';
 import {
   AlertCircle,
   BookOpen,
   CheckCircle2,
+  ClipboardList,
+  Cloud,
   FilePlus,
   FileText,
   FolderOpen,
@@ -23,6 +26,7 @@ import {
   Rect2D,
   StudioDocument,
   StudyCategory,
+  TextAnnotation,
   ThemeMode,
   ToolbarDock,
   ToolSettings,
@@ -30,6 +34,14 @@ import {
 } from './types/studio';
 import { t } from './i18n/translations';
 import { DEFAULT_TOOL_ORDER, DEFAULT_TOOL_SETTINGS } from './constants/defaults';
+import { generateSampleFillableFormPdf } from './services/acroFormService';
+import { OcrPageResult } from './services/ocrService';
+import {
+  getCurrentUser,
+  loadSharedDocumentByToken,
+  saveSharedDocumentEdits,
+  subscribeToAuthChanges,
+} from './services/supabaseService';
 import {
   generateSampleStudioPdf,
   getOrientedPageDimensions,
@@ -64,6 +76,11 @@ import {
   MathEquationModal,
   NewNotebookModal,
 } from './components/Modals';
+import {
+  CloudSyncModal,
+  OcrScannerModal,
+  SignatureStampModal,
+} from './components/AdvancedModals';
 
 interface HistoryEntry {
   past: HistorySnapshot[];
@@ -114,6 +131,10 @@ export const App: React.FC = () => {
   const [, bumpHistoryTick] = useState(0);
 
   // Modals & Drag-Drop states
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [isCloudModalOpen, setIsCloudModalOpen] = useState(false);
+  const [isOcrModalOpen, setIsOcrModalOpen] = useState(false);
+  const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
   const [isNotebookModalOpen, setIsNotebookModalOpen] = useState(false);
   const [isInsertPageModalOpen, setIsInsertPageModalOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -224,7 +245,14 @@ export const App: React.FC = () => {
         setLanguage(meta.language || 'en');
         if (meta.toolbarDock) setToolbarDock(meta.toolbarDock);
         if (meta.toolbarFloatingPos) setToolbarFloatingPos(meta.toolbarFloatingPos);
-        if (meta.toolOrder?.length) setToolOrder(meta.toolOrder);
+        if (meta.toolOrder?.length) {
+          // Ensure newly added v2 tools (like 'signature') appear in existing toolOrders
+          const mergedOrder = [...meta.toolOrder];
+          for (const defId of DEFAULT_TOOL_ORDER) {
+            if (!mergedOrder.includes(defId)) mergedOrder.push(defId);
+          }
+          setToolOrder(mergedOrder);
+        }
         if (meta.toolSettings) {
           setToolSettings({ ...DEFAULT_TOOL_SETTINGS, ...meta.toolSettings });
         }
@@ -237,11 +265,31 @@ export const App: React.FC = () => {
         await loadSampleGuideDocument();
       }
       setIsHydrated(true);
+
+      // Check URL for ?share=<token> shared cloud link!
+      const params = new URLSearchParams(window.location.search);
+      const shareTok = params.get('share');
+      if (shareTok) {
+        loadSharedDocumentByToken(shareTok)
+          .then((sharedDoc) => {
+            if (!mounted || !sharedDoc) return;
+            setDocuments((prev) => [...prev, sharedDoc]);
+            setActiveDocId(sharedDoc.id);
+          })
+          .catch(() => {});
+      }
     })();
     return () => {
       mounted = false;
     };
   }, [loadSampleGuideDocument]);
+
+  // Subscribe to Supabase Cloud Auth state
+  useEffect(() => {
+    getCurrentUser().then((u) => setCloudUser(u));
+    const unsubscribe = subscribeToAuthChanges((u) => setCloudUser(u));
+    return unsubscribe;
+  }, []);
 
   // Debounced Autosave to IndexedDB
   useEffect(() => {
@@ -1135,6 +1183,211 @@ export const App: React.FC = () => {
     [activeDoc, commitPageAnnotations, toolSettings.studyCategory, showToast]
   );
 
+  // Create Sample Interactive AcroForm PDF Document
+  const handleCreateSampleFillableForm = useCallback(async () => {
+    try {
+      const formBytes = await generateSampleFillableFormPdf();
+      const docId = `doc-${crypto.randomUUID()}`;
+      const pages = await parsePdfToPageDescriptors(docId, 'primary', formBytes);
+      pages[0].label = 'Official AcroForm';
+      pages[0].bookmarked = true;
+      pages[0].bookmarkTitle = 'Registration & Signature Form';
+
+      const now = Date.now();
+      const formDoc: StudioDocument = {
+        id: docId,
+        name: 'MR1 Official Registration Form.pdf',
+        createdAt: now,
+        updatedAt: now,
+        isNotebook: false,
+        originalPdfBytes: formBytes,
+        importedPdfs: {},
+        pages,
+        annotationsByPage: {},
+        formValues: {},
+        zoom: window.innerWidth < 768 ? 0.62 : 1.08,
+        currentPageIndex: 0,
+        layoutMode: 'continuous',
+      };
+      setDocuments((prev) => [...prev, formDoc]);
+      setActiveDocId(formDoc.id);
+      setToolSettings((s) => ({ ...s, activeTool: 'select' }));
+      showToast(
+        language === 'ar'
+          ? 'تم فتح نموذج PDF التفاعلي! املأ الحقول مباشرة أو أضف توقيعك وختمك الرسمي.'
+          : 'Interactive AcroForm opened! Click any field to type, check boxes, or stamp & sign.'
+      );
+    } catch {
+      showToast('Could not generate sample form.', 'error');
+    }
+  }, [language, showToast]);
+
+  // Update Interactive AcroForm Field Value
+  const handleChangeFormField = useCallback(
+    (fieldName: string, value: string | boolean) => {
+      if (!activeDoc) return;
+      setDocuments((prev) =>
+        prev.map((d) =>
+          d.id === activeDoc.id
+            ? {
+                ...d,
+                formValues: { ...(d.formValues || {}), [fieldName]: value },
+                updatedAt: Date.now(),
+              }
+            : d
+        )
+      );
+    },
+    [activeDoc]
+  );
+
+  // Place Signature or Official Stamp Image onto Current Page
+  const handlePlaceSignatureOrStamp = useCallback(
+    async (dataUrl: string, width: number, height: number) => {
+      if (!activeDoc) return;
+      const page = activeDoc.pages[activeDoc.currentPageIndex];
+      if (!page) return;
+      try {
+        const img = await preloadAnnotationImage(dataUrl);
+        const { width: pageW, height: pageH } = getOrientedPageDimensions(page);
+        const x = Math.max(24, pageW - width - 64);
+        const y = Math.max(24, pageH - height - 110);
+        const now = Date.now();
+        const newId = `sigimg-${crypto.randomUUID()}`;
+
+        commitPageAnnotations(
+          page.id,
+          (prev) => {
+            const maxZ = prev.reduce((m, a) => Math.max(m, a.zIndex), 0);
+            const sigAnn: ImageAnnotation = {
+              id: newId,
+              type: 'image',
+              x,
+              y,
+              width,
+              height,
+              rotation: 0,
+              opacity: 1,
+              locked: false,
+              studyCategory: 'none',
+              zIndex: maxZ + 1,
+              createdAt: now,
+              updatedAt: now,
+              dataUrl,
+              naturalWidth: img.naturalWidth,
+              naturalHeight: img.naturalHeight,
+            };
+            return [...prev, sigAnn];
+          },
+          true
+        );
+        setSelectedState({ pageId: page.id, ids: [newId] });
+        setToolSettings((s) => ({ ...s, activeTool: 'select' }));
+      } catch {
+        showToast('Failed to place signature/stamp.', 'error');
+      }
+    },
+    [activeDoc, commitPageAnnotations, showToast]
+  );
+
+  // Store OCR Recognized Spans & Text into Document State
+  const handleApplyOcrResults = useCallback(
+    (results: OcrPageResult[]) => {
+      if (!activeDoc || results.length === 0) return;
+      setDocuments((prev) =>
+        prev.map((d) => {
+          if (d.id !== activeDoc.id) return d;
+          const nextSpans = { ...(d.ocrSpansByPage || {}) };
+          const nextTexts = { ...(d.ocrTextByPage || {}) };
+          for (const res of results) {
+            nextSpans[res.pageId] = res.spans;
+            nextTexts[res.pageId] = res.text;
+          }
+          return {
+            ...d,
+            ocrSpansByPage: nextSpans,
+            ocrTextByPage: nextTexts,
+            updatedAt: Date.now(),
+          };
+        })
+      );
+    },
+    [activeDoc]
+  );
+
+  // Insert OCR Recognized Text onto Current Page as an Editable Text Box
+  const handleInsertOcrTextBox = useCallback(
+    (text: string) => {
+      if (!activeDoc || !text.trim()) return;
+      const page = activeDoc.pages[activeDoc.currentPageIndex];
+      if (!page) return;
+      const { width: pageW } = getOrientedPageDimensions(page);
+      const isAr = /[\u0600-\u06FF]/.test(text);
+      const now = Date.now();
+      const newId = `ocrbox-${crypto.randomUUID()}`;
+
+      commitPageAnnotations(
+        page.id,
+        (prev) => {
+          const maxZ = prev.reduce((m, a) => Math.max(m, a.zIndex), 0);
+          const box: TextAnnotation = {
+            id: newId,
+            type: 'text',
+            x: 36,
+            y: 48,
+            width: Math.min(440, pageW - 72),
+            height: 160,
+            rotation: 0,
+            opacity: 1,
+            locked: false,
+            studyCategory: 'important',
+            zIndex: maxZ + 1,
+            createdAt: now,
+            updatedAt: now,
+            text: text.trim(),
+            fontFamily: isAr ? '"Cairo", sans-serif' : '"Inter", sans-serif',
+            fontSize: 13,
+            fontWeight: 'normal',
+            fontStyle: 'normal',
+            textDecoration: 'none',
+            textAlign: isAr ? 'right' : 'left',
+            direction: isAr ? 'rtl' : 'ltr',
+            color: '#0f172a',
+            backgroundColor: '#fefce8',
+            backgroundOpacity: 0.94,
+            borderColor: '#eab308',
+            borderWidth: 1,
+            borderRadius: 8,
+          };
+          return [...prev, box];
+        },
+        true
+      );
+      setSelectedState({ pageId: page.id, ids: [newId] });
+      setToolSettings((s) => ({ ...s, activeTool: 'select' }));
+    },
+    [activeDoc, commitPageAnnotations]
+  );
+
+  // Save Collaborative Edits on a Shared Link Document
+  const handleSaveSharedEdits = useCallback(async () => {
+    if (!activeDoc?.sharedFromToken) return;
+    try {
+      const ok = await saveSharedDocumentEdits(activeDoc);
+      if (ok) {
+        showToast(
+          language === 'ar'
+            ? 'تم حفظ التعديلات المشتركة في السحابة بنجاح!'
+            : 'Collaborative changes saved to shared cloud document!'
+        );
+      } else {
+        showToast('Collaborative editing is disabled on this link.', 'error');
+      }
+    } catch {
+      showToast('Failed to save shared edits.', 'error');
+    }
+  }, [activeDoc, language, showToast]);
+
   // Global Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1517,7 +1770,22 @@ export const App: React.FC = () => {
           if (activeDoc) printStudioDocument(activeDoc);
         }}
         onOpenExportModal={() => setIsExportModalOpen(true)}
+        cloudUserEmail={cloudUser?.email ?? null}
+        onOpenCloudModal={() => setIsCloudModalOpen(true)}
+        onOpenOcrModal={() => setIsOcrModalOpen(true)}
+        onOpenSignatureModal={() => setIsSignatureModalOpen(true)}
+        onCreateSampleForm={handleCreateSampleFillableForm}
+        onSaveSharedEdits={handleSaveSharedEdits}
       />
+
+      {/* Shared Cloud Banner */}
+      {activeDoc?.sharedFromToken && viewMode === 'normal' && (
+        <div className="bg-emerald-700 text-white text-xs py-1.5 px-4 text-center font-medium shrink-0">
+          {language === 'ar'
+            ? 'أنت تستعرض ملفاً مشتركاً عبر السحابة — يمكنك إضافة تعليقاتك وحفظها إذا كان التحرير المشترك مفعّلاً.'
+            : 'Viewing shared cloud document — add comments or save collaborative edits when enabled.'}
+        </div>
+      )}
 
       {/* Contextual Mode Banner (Edit PDF Text or Presentation Hint) */}
       {activeDoc && viewMode === 'normal' && toolSettings.activeTool === 'editPdfText' && (
@@ -1611,6 +1879,22 @@ export const App: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  onClick={handleCreateSampleFillableForm}
+                  className="p-3.5 rounded-2xl border border-studio-200 dark:border-studio-700 hover:bg-studio-50 dark:hover:bg-studio-800/60 font-medium text-xs flex items-center justify-center gap-2"
+                >
+                  <ClipboardList className="w-4 h-4 text-indigo-500" />
+                  <span>{t(language, 'sampleFormPdf')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsCloudModalOpen(true)}
+                  className="p-3.5 rounded-2xl border border-studio-200 dark:border-studio-700 hover:bg-studio-50 dark:hover:bg-studio-800/60 font-medium text-xs flex items-center justify-center gap-2"
+                >
+                  <Cloud className="w-4 h-4 text-blue-500" />
+                  <span>{t(language, 'cloudAccount')}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={loadSampleGuideDocument}
                   className="p-3.5 rounded-2xl border border-studio-200 dark:border-studio-700 hover:bg-studio-50 dark:hover:bg-studio-800/60 font-medium text-xs flex items-center justify-center gap-2"
                 >
@@ -1680,6 +1964,7 @@ export const App: React.FC = () => {
                   onLayerOrderSelected={handleLayerOrderSelected}
                   onDeleteSelected={handleDeleteSelected}
                   onSetCategorySelected={handleSetCategorySelected}
+                  onChangeFormField={handleChangeFormField}
                   onPageBecomeVisible={(visibleIdx) => {
                     if (
                       activeDoc.layoutMode === 'continuous' &&
@@ -1722,8 +2007,52 @@ export const App: React.FC = () => {
             setPendingImagePoint(null);
             insertImageInputRef.current?.click();
           }}
+          onOpenSignatureModal={() => setIsSignatureModalOpen(true)}
         />
       )}
+
+      {/* Advanced v2 Modals: Supabase Cloud Sync, Tesseract OCR, Signatures & Stamps */}
+      <CloudSyncModal
+        isOpen={isCloudModalOpen}
+        language={language}
+        user={cloudUser}
+        activeDoc={activeDoc}
+        onClose={() => setIsCloudModalOpen(false)}
+        onOpenHydratedDoc={(cloudDoc) => {
+          setDocuments((prev) => {
+            const exists = prev.some((d) => d.id === cloudDoc.id);
+            return exists
+              ? prev.map((d) => (d.id === cloudDoc.id ? cloudDoc : d))
+              : [...prev, cloudDoc];
+          });
+          setActiveDocId(cloudDoc.id);
+        }}
+        onUpdateActiveDocCloudMeta={(patch) => {
+          if (!activeDoc) return;
+          setDocuments((prev) =>
+            prev.map((d) => (d.id === activeDoc.id ? { ...d, ...patch } : d))
+          );
+        }}
+        onNotify={showToast}
+      />
+
+      <OcrScannerModal
+        isOpen={isOcrModalOpen}
+        doc={activeDoc}
+        language={language}
+        onClose={() => setIsOcrModalOpen(false)}
+        onApplyOcrResults={handleApplyOcrResults}
+        onInsertTextOnCurrentPage={handleInsertOcrTextBox}
+        onNotify={showToast}
+      />
+
+      <SignatureStampModal
+        isOpen={isSignatureModalOpen}
+        language={language}
+        user={cloudUser}
+        onClose={() => setIsSignatureModalOpen(false)}
+        onPlaceImageOverlay={handlePlaceSignatureOrStamp}
+      />
 
       {/* Studio Modals */}
       <NewNotebookModal
