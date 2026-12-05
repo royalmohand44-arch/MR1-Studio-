@@ -19,6 +19,7 @@ export type PrimaryToolId =
   | 'textMarkup'
   | 'stickyNote'
   | 'math'
+  | 'signature'
   | 'image';
 
 export type PencilVariant = 'realistic-pencil' | 'mechanical-pencil' | 'graphite-pencil';
@@ -205,6 +206,7 @@ export interface PageDescriptor {
 export interface HistorySnapshot {
   pages: PageDescriptor[];
   annotationsByPage: Record<string, AnnotationItem[]>;
+  formValues?: Record<string, string | boolean>;
   description?: string;
 }
 
@@ -218,6 +220,13 @@ export interface StudioDocument {
   importedPdfs: Record<string, Uint8Array>;
   pages: PageDescriptor[];
   annotationsByPage: Record<string, AnnotationItem[]>;
+  formValues?: Record<string, string | boolean>;
+  ocrSpansByPage?: Record<string, PdfNativeTextSpan[]>;
+  ocrTextByPage?: Record<string, string>;
+  cloudId?: string;
+  shareToken?: string | null;
+  shareAllowEdit?: boolean;
+  sharedFromToken?: string | null;
   zoom: number;
   currentPageIndex: number;
   layoutMode: PageLayoutMode;
@@ -298,12 +307,52 @@ export interface PdfNativeTextSpan {
 
 export interface SearchResultItem {
   id: string;
-  kind: 'pdf-text' | 'annotation' | 'bookmark';
+  kind: 'pdf-text' | 'annotation' | 'bookmark' | 'ocr-text';
   pageIndex: number;
   pageId: string;
   snippet: string;
   rect?: Rect2D;
   annotationId?: string;
+}
+
+export interface PdfFormFieldWidget {
+  id: string;
+  fieldName: string;
+  fieldType: 'text' | 'checkbox' | 'radio' | 'select';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  multiLine?: boolean;
+  readOnly?: boolean;
+  buttonValue?: string;
+  defaultValue?: string | boolean;
+  options?: { exportValue: string; displayValue: string }[];
+}
+
+export interface SavedSignatureItem {
+  id: string;
+  label: string;
+  dataUrl: string;
+  createdAt: number;
+  cloudId?: string;
+}
+
+export interface CloudDocumentRecord {
+  id: string;
+  local_doc_id: string;
+  owner_id: string;
+  name: string;
+  is_notebook: boolean;
+  pages: PageDescriptor[];
+  annotations_by_page: Record<string, AnnotationItem[]>;
+  form_values: Record<string, string | boolean>;
+  ocr_text_by_page: Record<string, string>;
+  pdf_storage_path: string | null;
+  share_token: string | null;
+  share_allow_edit: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export type LeftSidebarTab = 'thumbnails' | 'bookmarks' | 'annotations' | 'search';

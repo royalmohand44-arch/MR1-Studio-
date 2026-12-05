@@ -1,9 +1,20 @@
 # MR1 PDF Studio
 
-**Professional PDF Editor & Digital Annotation Studio** — built with React, TypeScript, Vite, PDF.js (`pdfjs-dist`), `pdf-lib`, `perfect-freehand`, KaTeX, and IndexedDB.
+**Professional PDF Editor & Digital Annotation Studio** — built with React, TypeScript, Vite, PDF.js (`pdfjs-dist`), `pdf-lib`, `perfect-freehand`, KaTeX, `tesseract.js` OCR, Supabase Cloud Sync, and IndexedDB.
 
 ## Key Capabilities
 
+- **Cloud Sync, Accounts & Shareable Links (Supabase)**:
+  - Email & Password authentication with cross-device cloud storage (`Supabase Storage & Database`) for PDF binaries, notebooks, annotations, filled forms, and OCR layers.
+  - Generate live shareable links (`?share=<token>`) with View-Only or Collaborative Commenting & Editing modes.
+- **Optical Character Recognition — OCR (Arabic & English)**:
+  - Client-side `tesseract.js` OCR supporting Arabic (`ara`), English (`eng`), and Bilingual (`ara+eng`) scanned PDFs and camera pages.
+  - Recognized lines are indexed automatically for Unified Search, Snap Highlighting, Copy, and 1-click insertion as editable text boxes.
+- **Digital Signatures Vault & Official Bilingual Stamps**:
+  - Draw pressure-sensitive signatures, type calligraphic Arabic/English signatures, or upload signature photos with automatic white-paper background removal — synced locally and to Supabase Cloud.
+  - High-DPI Official Bilingual Stamps (`معتمد / APPROVED`, `سري للغاية / CONFIDENTIAL`, `تمت المراجعة / REVIEWED`, `عاجل / URGENT`, `مكتمل / COMPLETED`, `نسخة طبق الأصل / CERTIFIED`, `مسودة / DRAFT`) in Rectangular and Circular Seal styles with signer name & automatic date.
+- **Interactive PDF AcroForms**:
+  - Reads interactive PDF `AcroForm` widgets (`TextField`, `Multiline`, `CheckBox`, `RadioGroup`, `Dropdown`) directly on the page surface, supports both English & Arabic input, and writes values back into exported PDFs via `pdf-lib`.
 - **Bilingual Studio Interface**: Full English (`LTR`) and Arabic (`RTL`) UI and typography support, with Dark & Light studio themes.
 - **Multi-Tab PDF & Digital Notebook Workspace**:
   - Open any PDF via file picker or drag-and-drop.

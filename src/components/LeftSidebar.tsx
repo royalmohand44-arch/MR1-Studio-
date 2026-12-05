@@ -239,6 +239,38 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         }
       }
 
+      // 4. OCR Recognized Text Spans on Scanned Pages
+      if (doc.ocrSpansByPage || doc.ocrTextByPage) {
+        doc.pages.forEach((p, idx) => {
+          const ocrSpans = doc.ocrSpansByPage?.[p.id] ?? [];
+          if (ocrSpans.length > 0) {
+            for (const sp of ocrSpans) {
+              if (sp.str.toLowerCase().includes(q)) {
+                found.push({
+                  id: `ocr-${idx}-${sp.id}`,
+                  kind: 'ocr-text',
+                  pageIndex: idx,
+                  pageId: p.id,
+                  snippet: sp.str,
+                  rect: { x: sp.x, y: sp.y, width: sp.width, height: sp.height },
+                });
+              }
+            }
+          } else {
+            const rawText = doc.ocrTextByPage?.[p.id] ?? '';
+            if (rawText && rawText.toLowerCase().includes(q)) {
+              found.push({
+                id: `ocr-txt-${idx}`,
+                kind: 'ocr-text',
+                pageIndex: idx,
+                pageId: p.id,
+                snippet: rawText.slice(0, 120),
+              });
+            }
+          }
+        });
+      }
+
       if (!cancelled) {
         setSearchResults(found);
         setIsSearching(false);
@@ -704,6 +736,8 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   <span className="px-1.5 py-0.5 rounded bg-studio-200/70 dark:bg-studio-800 text-studio-600 dark:text-studio-300">
                     {res.kind === 'pdf-text'
                       ? t(language, 'pdfTextMatch')
+                      : res.kind === 'ocr-text'
+                      ? t(language, 'ocrMatchBadge')
                       : res.kind === 'annotation'
                       ? t(language, 'annotationMatch')
                       : t(language, 'bookmarkMatch')}
