@@ -284,6 +284,11 @@ export const translations = {
     moreTools: 'More Studio Tools',
     touchScrollMode: 'Touch Scroll',
     touchDrawMode: 'Draw / Edit',
+
+    // Exam Paper Designer Module
+    examDesignerNav: 'تصميم الامتحانات',
+    pdfStudioNav: 'PDF Editor',
+    editInExamDesigner: 'Edit in Exam Designer',
   },
   ar: {
     brand: 'MR1',
@@ -568,6 +573,11 @@ export const translations = {
     moreTools: 'المزيد من الأدوات',
     touchScrollMode: 'تمرير باللمس',
     touchDrawMode: 'رسم وتحديد',
+
+    // Exam Paper Designer Module
+    examDesignerNav: 'تصميم الامتحانات',
+    pdfStudioNav: 'محرر الـ PDF',
+    editInExamDesigner: 'تعديل في مصمم الامتحانات',
   },
 } as const;
 

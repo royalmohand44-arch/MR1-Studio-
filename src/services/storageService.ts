@@ -7,9 +7,10 @@ import {
   ToolbarDock,
   ToolSettings,
 } from '../types/studio';
+import { ExamProject } from '../types/exam';
 
 const DB_NAME = 'mr1-pdf-studio-v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 interface PersistedWorkspaceMeta {
   id: 'workspace-meta';
@@ -21,6 +22,8 @@ interface PersistedWorkspaceMeta {
   toolbarFloatingPos: { x: number; y: number };
   toolOrder: PrimaryToolId[];
   toolSettings: ToolSettings;
+  activeExamId?: string | null;
+  activeMainModule?: 'pdf' | 'exam';
   updatedAt: number;
 }
 
@@ -35,6 +38,9 @@ function getDb(): Promise<IDBPDatabase> {
         }
         if (!db.objectStoreNames.contains('meta')) {
           db.createObjectStore('meta', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('exams')) {
+          db.createObjectStore('exams', { keyPath: 'id' });
         }
       },
     });
@@ -200,3 +206,77 @@ export async function parseProjectFile(file: File): Promise<StudioDocument> {
     layoutMode: parsed.layoutMode || 'continuous',
   };
 }
+
+// --- Exam Projects Persistence & Editable .mr1exam Serialization ---
+
+export async function saveExamProjects(exams: ExamProject[]): Promise<void> {
+  try {
+    const db = await getDb();
+    const tx = db.transaction(['exams'], 'readwrite');
+    const store = tx.objectStore('exams');
+    const existingKeys = (await store.getAllKeys()) as string[];
+    const activeIds = new Set(exams.map((e) => e.id));
+
+    for (const oldKey of existingKeys) {
+      if (!activeIds.has(oldKey)) {
+        await store.delete(oldKey);
+      }
+    }
+
+    for (const exam of exams) {
+      await store.put(exam);
+    }
+
+    await tx.done;
+  } catch (err) {
+    console.warn('Exam IndexedDB autosave warning:', err);
+  }
+}
+
+export async function loadExamProjects(): Promise<ExamProject[]> {
+  try {
+    const db = await getDb();
+    const all = ((await db.getAll('exams')) as ExamProject[]) ?? [];
+    return all.sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch (err) {
+    console.warn('Exam IndexedDB load warning:', err);
+    return [];
+  }
+}
+
+interface SerializedExamBundle {
+  magic: 'MR1_EXAM_PROJECT_V1';
+  exportedAt: number;
+  exam: ExamProject;
+}
+
+export function serializeExamProjectFile(exam: ExamProject): Blob {
+  const bundle: SerializedExamBundle = {
+    magic: 'MR1_EXAM_PROJECT_V1',
+    exportedAt: Date.now(),
+    exam,
+  };
+  return new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+}
+
+export async function parseExamProjectFile(file: File): Promise<ExamProject> {
+  const text = await file.text();
+  const parsed = JSON.parse(text) as SerializedExamBundle | ExamProject;
+  const rawExam =
+    parsed && 'magic' in parsed && parsed.magic === 'MR1_EXAM_PROJECT_V1'
+      ? parsed.exam
+      : (parsed as ExamProject);
+
+  if (!rawExam || !rawExam.header || !Array.isArray(rawExam.questions)) {
+    throw new Error('ملف مشروع الامتحان غير صالح / Invalid exam project file.');
+  }
+
+  const now = Date.now();
+  return {
+    ...rawExam,
+    id: `exam-${crypto.randomUUID()}`,
+    createdAt: rawExam.createdAt || now,
+    updatedAt: now,
+  };
+}
+

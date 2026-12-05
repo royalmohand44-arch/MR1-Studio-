@@ -227,6 +227,7 @@ export interface StudioDocument {
   shareToken?: string | null;
   shareAllowEdit?: boolean;
   sharedFromToken?: string | null;
+  linkedExamId?: string;
   zoom: number;
   currentPageIndex: number;
   layoutMode: PageLayoutMode;

@@ -81,19 +81,53 @@
 }
 
 /* Print media rules */
+@page {
+  size: A4 portrait;
+  margin: 0;
+}
+
 @media print {
-  body * {
+  .no-print {
+    display: none !important;
+  }
+  body:not(.exam-print-active) * {
     visibility: hidden;
   }
-  #mr1-print-container,
-  #mr1-print-container * {
+  body:not(.exam-print-active) #mr1-print-container,
+  body:not(.exam-print-active) #mr1-print-container * {
     visibility: visible;
   }
-  #mr1-print-container {
+  body:not(.exam-print-active) #mr1-print-container {
     position: absolute;
     left: 0;
     top: 0;
     width: 100%;
     background: white;
+  }
+
+  body.exam-print-active,
+  body.exam-print-active #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+  body.exam-print-active .print-exam-stage {
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: white !important;
+  }
+  body.exam-print-active .print-exam-page-wrapper {
+    width: 210mm !important;
+    height: 297mm !important;
+    page-break-after: always;
+    break-after: page;
+    margin: 0 !important;
+  }
+  body.exam-print-active .print-exam-a4-sheet {
+    transform: none !important;
+    box-shadow: none !important;
+    width: 210mm !important;
+    height: 297mm !important;
   }
 }

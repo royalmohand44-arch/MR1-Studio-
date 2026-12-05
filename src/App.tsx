@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Cloud,
   FilePlus,
+  FileSpreadsheet,
   FileText,
   FolderOpen,
   Hand,
@@ -15,6 +16,7 @@ import {
   Sparkles,
   UploadCloud,
 } from 'lucide-react';
+import { ExamProject } from './types/exam';
 import {
   AnnotationItem,
   HistorySnapshot,
@@ -63,8 +65,10 @@ import {
   translateAnnotation,
 } from './services/shapeAndAnnotationRenderer';
 import {
+  loadExamProjects,
   loadStudioWorkspace,
   parseProjectFile,
+  saveExamProjects,
   saveStudioWorkspace,
   serializeProjectFile,
 } from './services/storageService';
@@ -89,6 +93,7 @@ import {
   OcrScannerModal,
   SignatureStampModal,
 } from './components/AdvancedModals';
+import { ExamDesignerWorkspace } from './components/exam/ExamDesignerWorkspace';
 
 interface HistoryEntry {
   past: HistorySnapshot[];
@@ -118,6 +123,10 @@ function computeResponsiveFitZoom(pageWidth = 595.28): number {
 }
 
 export const App: React.FC = () => {
+  const [activeMainModule, setActiveMainModule] = useState<'pdf' | 'exam'>('pdf');
+  const [examProjects, setExamProjects] = useState<ExamProject[]>([]);
+  const [activeExamId, setActiveExamId] = useState<string | null>(null);
+
   const [documents, setDocuments] = useState<StudioDocument[]>([]);
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
@@ -286,12 +295,21 @@ export const App: React.FC = () => {
   useEffect(() => {
     let mounted = true;
     (async () => {
-      const { documents: savedDocs, meta } = await loadStudioWorkspace();
+      const [{ documents: savedDocs, meta }, savedExams] = await Promise.all([
+        loadStudioWorkspace(),
+        loadExamProjects(),
+      ]);
       if (!mounted) return;
+
+      if (savedExams.length > 0) {
+        setExamProjects(savedExams);
+        setActiveExamId(meta?.activeExamId ?? savedExams[0].id);
+      }
 
       if (meta) {
         setTheme(meta.theme || 'dark');
         setLanguage(meta.language || 'en');
+        if (meta.activeMainModule) setActiveMainModule(meta.activeMainModule);
         if (meta.toolbarDock) setToolbarDock(meta.toolbarDock);
         if (meta.toolbarFloatingPos) setToolbarFloatingPos(meta.toolbarFloatingPos);
         if (meta.toolOrder?.length) {
@@ -340,21 +358,31 @@ export const App: React.FC = () => {
     return unsubscribe;
   }, []);
 
+  // Toggle print helper class so window.print() knows whether Exam Designer or PDF Editor is active
+  useEffect(() => {
+    document.body.classList.toggle('exam-print-active', activeMainModule === 'exam');
+  }, [activeMainModule]);
+
   // Debounced Autosave to IndexedDB
   useEffect(() => {
     if (!isHydrated) return;
     setIsSaving(true);
     const timer = window.setTimeout(async () => {
-      await saveStudioWorkspace(documents, {
-        activeDocId: activeDoc?.id ?? null,
-        docOrder: documents.map((d) => d.id),
-        theme,
-        language,
-        toolbarDock,
-        toolbarFloatingPos,
-        toolOrder,
-        toolSettings,
-      });
+      await Promise.all([
+        saveStudioWorkspace(documents, {
+          activeDocId: activeDoc?.id ?? null,
+          docOrder: documents.map((d) => d.id),
+          theme,
+          language,
+          toolbarDock,
+          toolbarFloatingPos,
+          toolOrder,
+          toolSettings,
+          activeExamId,
+          activeMainModule,
+        }),
+        saveExamProjects(examProjects),
+      ]);
       setIsSaving(false);
     }, 550);
 
@@ -369,6 +397,9 @@ export const App: React.FC = () => {
     toolbarFloatingPos,
     toolOrder,
     toolSettings,
+    examProjects,
+    activeExamId,
+    activeMainModule,
   ]);
 
   // Record Undo History Snapshot for a document
@@ -1439,6 +1470,7 @@ export const App: React.FC = () => {
 
   // Global Keyboard Shortcuts
   useEffect(() => {
+    if (activeMainModule === 'exam') return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isTyping =
@@ -1527,6 +1559,7 @@ export const App: React.FC = () => {
     handleUngroupSelected,
     handleDeleteSelected,
     handleJumpToPage,
+    activeMainModule,
   ]);
 
   // Ctrl/Cmd + Wheel Smooth Zoom & Two-Finger Touch Pinch Zoom
@@ -1773,6 +1806,12 @@ export const App: React.FC = () => {
 
       {/* Studio Top Bar & Document Tabs */}
       <TopBar
+        activeMainModule={activeMainModule}
+        onChangeMainModule={setActiveMainModule}
+        onJumpToLinkedExam={(examId) => {
+          setActiveExamId(examId);
+          setActiveMainModule('exam');
+        }}
         documents={documents}
         activeDoc={activeDoc}
         language={language}
@@ -1828,6 +1867,35 @@ export const App: React.FC = () => {
         onSaveSharedEdits={handleSaveSharedEdits}
       />
 
+      {activeMainModule === 'exam' ? (
+        <ExamDesignerWorkspace
+          language={language}
+          examProjects={examProjects}
+          activeExamId={activeExamId}
+          openStudioDocuments={documents}
+          onChangeExamProjects={(updater, nextActiveId) => {
+            setExamProjects((prev) => {
+              const updated = updater(prev);
+              if (nextActiveId !== undefined) {
+                setActiveExamId(nextActiveId);
+              }
+              return updated;
+            });
+          }}
+          onSelectActiveExam={(examId) => setActiveExamId(examId)}
+          onOpenGeneratedExamInPdfEditor={(generatedDoc) => {
+            setDocuments((prev) => [...prev, generatedDoc]);
+            setActiveDocId(generatedDoc.id);
+            setActiveMainModule('pdf');
+            showToast(
+              language === 'ar'
+                ? 'تم فتح الامتحان في محرر الـ PDF — يمكنك الآن الرسم والتوقيع وإضافة الأختام!'
+                : 'Opened exam in MR1 PDF Editor!'
+            );
+          }}
+        />
+      ) : (
+      <>
       {/* Shared Cloud Banner */}
       {activeDoc?.sharedFromToken && viewMode === 'normal' && (
         <div className="bg-emerald-700 text-white text-xs py-1.5 px-4 text-center font-medium shrink-0">
@@ -1927,6 +1995,14 @@ export const App: React.FC = () => {
                 >
                   <FilePlus className="w-4 h-4 text-emerald-500" />
                   <span>{t(language, 'newNotebook')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveMainModule('exam')}
+                  className="sm:col-span-2 p-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md shadow-indigo-600/20 transition-all"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  <span>تصميم الامتحانات — إنشاء أوراق امتحانات رسمية واحترافية</span>
                 </button>
                 <button
                   type="button"
@@ -2100,6 +2176,8 @@ export const App: React.FC = () => {
           }}
           onOpenSignatureModal={() => setIsSignatureModalOpen(true)}
         />
+      )}
+      </>
       )}
 
       {/* Advanced v2 Modals: Supabase Cloud Sync, Tesseract OCR, Signatures & Stamps */}
