@@ -17,12 +17,14 @@ import {
   Minimize2,
   MonitorPlay,
   Moon,
+  MoreVertical,
   PanelLeft,
   Plus,
   Printer,
   RotateCw,
   Rows3,
   ScanText,
+  Smartphone,
   Stamp,
   Sun,
   X,
@@ -36,6 +38,7 @@ import {
   ThemeMode,
   WorkspaceViewMode,
 } from '../types/studio';
+import { ANDROID_APK_DOWNLOAD_URL, isRunningInsideAndroidApk } from '../constants/defaults';
 import { t } from '../i18n/translations';
 
 interface TopBarProps {
@@ -109,6 +112,8 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const [renamingDocId, setRenamingDocId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const isNativeApk = isRunningInsideAndroidApk();
 
   // Minimal floating pill when in Reading or Presentation mode
   if (viewMode !== 'normal') {
@@ -154,16 +159,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   }
 
   return (
-    <header className="shrink-0 bg-white/95 dark:bg-studio-900/95 border-b border-studio-200 dark:border-studio-800 z-30 select-none">
+    <header className="shrink-0 safe-top bg-white/95 dark:bg-studio-900/95 border-b border-studio-200 dark:border-studio-800 z-30 select-none relative">
       {/* Row 1: Brand + Document Tabs + Global Studio Controls */}
-      <div className="h-10 px-3 flex items-center justify-between gap-2 border-b border-studio-200/70 dark:border-studio-800/80">
+      <div className="h-10 px-2 sm:px-3 flex items-center justify-between gap-1.5 sm:gap-2 border-b border-studio-200/70 dark:border-studio-800/80">
         {/* Brand Identity + Document Tabs */}
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="flex items-center gap-2 shrink-0 pe-2 border-e border-studio-200 dark:border-studio-800">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 pe-1.5 sm:pe-2 border-e border-studio-200 dark:border-studio-800">
             <div className="w-6 h-6 rounded-lg bg-studio-950 dark:bg-white text-white dark:text-studio-950 font-bold text-[11px] tracking-tighter flex items-center justify-center shadow-xs">
               MR1
             </div>
-            <span className="font-semibold text-xs tracking-tight hidden sm:inline">
+            <span className="font-semibold text-xs tracking-tight hidden md:inline">
               {t(language, 'productName')}
             </span>
           </div>
@@ -180,7 +185,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     setRenamingDocId(d.id);
                     setRenameValue(d.name);
                   }}
-                  className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs cursor-pointer transition-colors max-w-[200px] shrink-0 border ${
+                  className={`group flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs cursor-pointer transition-colors max-w-[125px] sm:max-w-[200px] shrink-0 border ${
                     isActive
                       ? 'bg-studio-100 dark:bg-studio-800 border-studio-300 dark:border-studio-700 font-medium text-studio-900 dark:text-white'
                       : 'border-transparent text-studio-500 hover:bg-studio-100/60 dark:hover:bg-studio-800/50'
@@ -260,6 +265,19 @@ export const TopBar: React.FC<TopBarProps> = ({
               <CloudUpload className="w-3.5 h-3.5" />
               <span>{t(language, 'saveSharedChanges')}</span>
             </button>
+          )}
+
+          {/* Direct Android APK Download Pill (Web browsers only) */}
+          {!isNativeApk && (
+            <a
+              href={ANDROID_APK_DOWNLOAD_URL}
+              download="MR1-PDF-Studio.apk"
+              title={t(language, 'downloadAndroidApk')}
+              className="hidden sm:flex px-2 py-1 rounded-lg text-[11px] font-semibold bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600 hover:text-white items-center gap-1 transition-colors"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">APK</span>
+            </a>
           )}
 
           {/* Cloud Sync & Share Button */}
@@ -357,7 +375,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={onCreateSampleForm}
             title={t(language, 'sampleFormPdf')}
-            className="px-2.5 py-1.5 rounded-xl bg-studio-100 dark:bg-studio-800 hover:bg-studio-200 dark:hover:bg-studio-700 text-xs font-medium flex items-center gap-1.5 transition-colors"
+            className="hidden sm:flex px-2.5 py-1.5 rounded-xl bg-studio-100 dark:bg-studio-800 hover:bg-studio-200 dark:hover:bg-studio-700 text-xs font-medium items-center gap-1.5 transition-colors"
           >
             <ClipboardList className="w-3.5 h-3.5 text-indigo-500" />
             <span className="hidden xl:inline">{t(language, 'sampleFormPdf')}</span>
@@ -366,9 +384,9 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* Center Cluster: Page Navigation + View Layout + Zoom */}
         {activeDoc && (
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Page Stepper */}
-            <div className="flex items-center gap-1 bg-studio-100 dark:bg-studio-800 rounded-xl px-1.5 py-1">
+            <div className="flex items-center gap-0.5 sm:gap-1 bg-studio-100 dark:bg-studio-800 rounded-xl px-1 sm:px-1.5 py-1">
               <button
                 type="button"
                 disabled={activeDoc.currentPageIndex <= 0}
@@ -377,9 +395,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
-              <span className="text-xs font-mono px-1.5">
-                {activeDoc.currentPageIndex + 1}{' '}
-                <span className="text-studio-400">{t(language, 'pageOf')}</span>{' '}
+              <span className="text-[11px] sm:text-xs font-mono px-1 whitespace-nowrap">
+                {activeDoc.currentPageIndex + 1}
+                <span className="text-studio-400 mx-0.5">/</span>
                 {activeDoc.pages.length}
               </span>
               <button
@@ -428,8 +446,8 @@ export const TopBar: React.FC<TopBarProps> = ({
               </button>
             </div>
 
-            {/* Zoom Controls */}
-            <div className="flex items-center gap-1 bg-studio-100 dark:bg-studio-800 rounded-xl px-1.5 py-1">
+            {/* Zoom Controls (Compact on phones, full on sm+) */}
+            <div className="hidden sm:flex items-center gap-1 bg-studio-100 dark:bg-studio-800 rounded-xl px-1.5 py-1">
               <button
                 type="button"
                 title={t(language, 'zoomOut')}
@@ -531,14 +549,159 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={onOpenExportModal}
-              className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm shadow-blue-600/20 transition-colors"
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm shadow-blue-600/20 transition-colors"
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{t(language, 'exportPdf')}</span>
+              <span className="hidden xs:inline sm:inline">{t(language, 'exportPdf')}</span>
+            </button>
+
+            {/* Mobile & Tablet Quick-Overflow Menu (⋮) — All tools reachable on small screens! */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              title={t(language, 'moreTools')}
+              className="lg:hidden p-1.5 rounded-xl bg-studio-100 dark:bg-studio-800 hover:bg-studio-200 dark:hover:bg-studio-700"
+            >
+              <MoreVertical className="w-4 h-4" />
             </button>
           </div>
         )}
       </div>
+
+      {/* Responsive Mobile & Tablet Action Sheet Dropdown */}
+      {mobileMenuOpen && activeDoc && (
+        <>
+          <div
+            onClick={() => setMobileMenuOpen(false)}
+            className="fixed inset-0 z-40 bg-black/35 lg:hidden"
+          />
+          <div className="absolute end-2 top-full mt-1.5 z-50 w-72 max-w-[calc(100vw-16px)] rounded-2xl bg-white dark:bg-studio-900 border border-studio-200 dark:border-studio-700 shadow-floating p-2.5 space-y-1.5 lg:hidden">
+            <div className="grid grid-cols-3 gap-1.5 pb-2 border-b border-studio-200 dark:border-studio-800">
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeZoom(Math.max(0.25, +(activeDoc.zoom - 0.15).toFixed(2)))
+                }
+                className="py-2 rounded-xl bg-studio-100 dark:bg-studio-800 text-xs font-semibold flex items-center justify-center gap-1"
+              >
+                <ZoomOut className="w-3.5 h-3.5" />
+                <span>-</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFitWidth();
+                  setMobileMenuOpen(false);
+                }}
+                className="py-2 rounded-xl bg-blue-600/15 text-blue-600 dark:text-blue-400 text-[11px] font-bold"
+              >
+                {Math.round(activeDoc.zoom * 100)}% • {t(language, 'fitWidth')}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeZoom(Math.min(4, +(activeDoc.zoom + 0.15).toFixed(2)))
+                }
+                className="py-2 rounded-xl bg-studio-100 dark:bg-studio-800 text-xs font-semibold flex items-center justify-center gap-1"
+              >
+                <ZoomIn className="w-3.5 h-3.5" />
+                <span>+</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenSignatureModal();
+              }}
+              className="w-full px-3 py-2 rounded-xl hover:bg-studio-100 dark:hover:bg-studio-800 text-xs font-medium flex items-center gap-2.5"
+            >
+              <Stamp className="w-4 h-4 text-blue-500" />
+              <span>{t(language, 'sigModalTitle')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenOcrModal();
+              }}
+              className="w-full px-3 py-2 rounded-xl hover:bg-studio-100 dark:hover:bg-studio-800 text-xs font-medium flex items-center gap-2.5"
+            >
+              <ScanText className="w-4 h-4 text-emerald-500" />
+              <span>{t(language, 'ocrTitle')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onCreateSampleForm();
+              }}
+              className="w-full px-3 py-2 rounded-xl hover:bg-studio-100 dark:hover:bg-studio-800 text-xs font-medium flex items-center gap-2.5"
+            >
+              <ClipboardList className="w-4 h-4 text-indigo-500" />
+              <span>{t(language, 'sampleFormPdf')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onRotateCurrentPage();
+                setMobileMenuOpen(false);
+              }}
+              className="w-full px-3 py-2 rounded-xl hover:bg-studio-100 dark:hover:bg-studio-800 text-xs font-medium flex items-center gap-2.5"
+            >
+              <RotateCw className="w-4 h-4 text-amber-500" />
+              <span>{t(language, 'rotatePageCW')}</span>
+            </button>
+
+            <div className="grid grid-cols-2 gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleLayoutMode(
+                    activeDoc.layoutMode === 'continuous' ? 'single' : 'continuous'
+                  );
+                  setMobileMenuOpen(false);
+                }}
+                className="px-2.5 py-2 rounded-xl bg-studio-100 dark:bg-studio-800 text-[11px] font-medium flex items-center justify-center gap-1.5"
+              >
+                <Rows3 className="w-3.5 h-3.5 text-blue-500" />
+                <span>
+                  {activeDoc.layoutMode === 'continuous'
+                    ? t(language, 'singlePage')
+                    : t(language, 'continuousScroll')}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onChangeViewMode('reading');
+                }}
+                className="px-2.5 py-2 rounded-xl bg-studio-100 dark:bg-studio-800 text-[11px] font-medium flex items-center justify-center gap-1.5"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-violet-500" />
+                <span>{t(language, 'readingMode')}</span>
+              </button>
+            </div>
+
+            {!isNativeApk && (
+              <a
+                href={ANDROID_APK_DOWNLOAD_URL}
+                download="MR1-PDF-Studio.apk"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-full mt-1 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-2"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>{t(language, 'downloadAndroidApk')}</span>
+              </a>
+            )}
+          </div>
+        </>
+      )}
     </header>
   );
 };

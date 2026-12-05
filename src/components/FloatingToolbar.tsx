@@ -235,21 +235,21 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
   };
 
   const dockContainerPosition = (() => {
-    if (dock === 'bottom') return 'bottom-4 left-1/2 -translate-x-1/2';
+    if (dock === 'bottom') return 'floating-dock-bottom left-1/2 -translate-x-1/2';
     if (dock === 'top') return 'top-3 left-1/2 -translate-x-1/2';
-    if (dock === 'left') return 'left-3 top-1/2 -translate-y-1/2';
-    if (dock === 'right') return 'right-3 top-1/2 -translate-y-1/2';
+    if (dock === 'left') return 'left-2 sm:left-3 top-1/2 -translate-y-1/2';
+    if (dock === 'right') return 'right-2 sm:right-3 top-1/2 -translate-y-1/2';
     return '';
   })();
 
   const popoverAnchorClasses = (() => {
-    if (dock === 'bottom') return 'bottom-full mb-3 left-1/2 -translate-x-1/2';
-    if (dock === 'top') return 'top-full mt-3 left-1/2 -translate-x-1/2';
-    if (dock === 'left') return 'left-full ml-3 top-1/2 -translate-y-1/2';
-    if (dock === 'right') return 'right-full mr-3 top-1/2 -translate-y-1/2';
+    if (dock === 'bottom') return 'bottom-full mb-2.5 left-1/2 -translate-x-1/2';
+    if (dock === 'top') return 'top-full mt-2.5 left-1/2 -translate-x-1/2';
+    if (dock === 'left') return 'left-full ml-2.5 top-1/2 -translate-y-1/2';
+    if (dock === 'right') return 'right-full mr-2.5 top-1/2 -translate-y-1/2';
     return floatingPos.y > window.innerHeight * 0.55
-      ? 'bottom-full mb-3 left-0'
-      : 'top-full mt-3 left-0';
+      ? 'bottom-full mb-2.5 left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0'
+      : 'top-full mt-2.5 left-1/2 -translate-x-1/2 sm:left-0 sm:translate-x-0';
   })();
 
   const renderColorSection = (
@@ -385,15 +385,18 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
     <div
       style={
         dock === 'floating'
-          ? { left: floatingPos.x, top: floatingPos.y }
+          ? {
+              left: Math.max(8, Math.min(floatingPos.x, window.innerWidth - 76)),
+              top: Math.max(56, Math.min(floatingPos.y, window.innerHeight - 68)),
+            }
           : undefined
       }
-      className={`fixed z-40 ${dockContainerPosition} max-w-[96vw]`}
+      className={`fixed z-40 ${dockContainerPosition} max-w-[calc(100vw-16px)]`}
     >
       {/* Contextual Tool Settings Popover */}
       {popoverOpen && hasContextualSettings && !customizeOpen && (
         <div
-          className={`absolute ${popoverAnchorClasses} w-80 max-w-[92vw] max-h-[72vh] overflow-y-auto studio-glass bg-white/95 dark:bg-studio-900/95 border border-studio-200/90 dark:border-studio-700/80 rounded-2xl shadow-floating dark:shadow-floating-dark p-4 space-y-3.5 text-studio-900 dark:text-studio-100`}
+          className={`absolute ${popoverAnchorClasses} w-[min(320px,calc(100vw-20px))] max-h-[62dvh] sm:max-h-[72vh] overflow-y-auto studio-glass bg-white/95 dark:bg-studio-900/95 border border-studio-200/90 dark:border-studio-700/80 rounded-2xl shadow-floating dark:shadow-floating-dark p-3.5 sm:p-4 space-y-3 text-studio-900 dark:text-studio-100`}
         >
           <div className="flex items-center justify-between pb-2 border-b border-studio-200/80 dark:border-studio-800">
             <span className="text-xs font-semibold tracking-tight">
@@ -1095,7 +1098,7 @@ export const FloatingToolbar: React.FC<FloatingToolbarProps> = ({
       {/* Customize Toolbar Position & Tool Order Popover */}
       {customizeOpen && (
         <div
-          className={`absolute ${popoverAnchorClasses} w-72 max-h-[72vh] overflow-y-auto studio-glass bg-white/95 dark:bg-studio-900/95 border border-studio-200/90 dark:border-studio-700/80 rounded-2xl shadow-floating dark:shadow-floating-dark p-4 space-y-3 text-studio-900 dark:text-studio-100`}
+          className={`absolute ${popoverAnchorClasses} w-[min(296px,calc(100vw-20px))] max-h-[62dvh] sm:max-h-[72vh] overflow-y-auto studio-glass bg-white/95 dark:bg-studio-900/95 border border-studio-200/90 dark:border-studio-700/80 rounded-2xl shadow-floating dark:shadow-floating-dark p-3.5 sm:p-4 space-y-3 text-studio-900 dark:text-studio-100`}
         >
           <div className="flex items-center justify-between pb-2 border-b border-studio-200 dark:border-studio-800">
             <span className="text-xs font-semibold">{t(language, 'customizeToolbar')}</span>

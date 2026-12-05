@@ -357,7 +357,26 @@ export async function exportStudioPdf(
   return outPdf.save();
 }
 
+interface MR1AndroidNativeBridge {
+  saveBase64File?: (base64Data: string, fileName: string, mimeType: string) => void;
+}
+
 export function triggerBlobDownload(blob: Blob, filename: string): void {
+  const bridge = (window as unknown as { MR1AndroidBridge?: MR1AndroidNativeBridge })
+    .MR1AndroidBridge;
+
+  if (bridge && typeof bridge.saveBase64File === 'function') {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      const commaIdx = res.indexOf(',');
+      const b64 = commaIdx >= 0 ? res.slice(commaIdx + 1) : res;
+      bridge.saveBase64File?.(b64, filename, blob.type || 'application/octet-stream');
+    };
+    reader.readAsDataURL(blob);
+    return;
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

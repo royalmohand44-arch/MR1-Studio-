@@ -57,8 +57,8 @@ export const NewNotebookModal: React.FC<{
   ];
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white dark:bg-studio-900 border border-studio-200 dark:border-studio-700 rounded-2xl shadow-floating p-5 space-y-4">
+    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white dark:bg-studio-900 border border-studio-200 dark:border-studio-700 rounded-2xl shadow-floating p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-studio-200 dark:border-studio-800 pb-3">
           <div className="flex items-center gap-2">
             <BookPlus className="w-5 h-5 text-blue-500" />
@@ -344,8 +344,8 @@ export const MathEquationModal: React.FC<{
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-lg bg-white dark:bg-studio-900 border border-studio-200 dark:border-studio-700 rounded-2xl shadow-floating p-5 space-y-4">
+    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white dark:bg-studio-900 border border-studio-200 dark:border-studio-700 rounded-2xl shadow-floating p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-studio-200 dark:border-studio-800 pb-3">
           <div className="flex items-center gap-2">
             <Sigma className="w-5 h-5 text-blue-500" />
@@ -508,8 +508,8 @@ export const ExportModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="w-full max-w-lg bg-white dark:bg-studio-900 border border-studio-200 dark:border-studio-700 rounded-2xl shadow-floating p-5 space-y-4">
+    <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white dark:bg-studio-900 border border-studio-200 dark:border-studio-700 rounded-2xl shadow-floating p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between border-b border-studio-200 dark:border-studio-800 pb-3">
           <div className="flex items-center gap-2">
             <Download className="w-5 h-5 text-blue-500" />
