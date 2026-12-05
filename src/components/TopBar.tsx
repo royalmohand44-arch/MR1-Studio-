@@ -10,6 +10,7 @@ import {
   Columns2,
   Download,
   FilePlus,
+  FileSpreadsheet,
   FolderOpen,
   Globe,
   Loader2,
@@ -42,6 +43,9 @@ import { ANDROID_APK_DOWNLOAD_URL, isRunningInsideAndroidApk } from '../constant
 import { t } from '../i18n/translations';
 
 interface TopBarProps {
+  activeMainModule: 'pdf' | 'exam';
+  onChangeMainModule: (mod: 'pdf' | 'exam') => void;
+  onJumpToLinkedExam?: (examId: string) => void;
   documents: StudioDocument[];
   activeDoc: StudioDocument | null;
   language: Language;
@@ -77,6 +81,9 @@ interface TopBarProps {
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
+  activeMainModule,
+  onChangeMainModule,
+  onJumpToLinkedExam,
   documents,
   activeDoc,
   language,
@@ -159,21 +166,49 @@ export const TopBar: React.FC<TopBarProps> = ({
   }
 
   return (
-    <header className="shrink-0 safe-top bg-white/95 dark:bg-studio-900/95 border-b border-studio-200 dark:border-studio-800 z-30 select-none relative">
-      {/* Row 1: Brand + Document Tabs + Global Studio Controls */}
+    <header className="no-print shrink-0 safe-top bg-white/95 dark:bg-studio-900/95 border-b border-studio-200 dark:border-studio-800 z-30 select-none relative">
+      {/* Row 1: Brand + Main Module Switcher + Document Tabs + Global Studio Controls */}
       <div className="h-10 px-2 sm:px-3 flex items-center justify-between gap-1.5 sm:gap-2 border-b border-studio-200/70 dark:border-studio-800/80">
-        {/* Brand Identity + Document Tabs */}
+        {/* Brand Identity + Main Navigation + Document Tabs */}
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 pe-1.5 sm:pe-2 border-e border-studio-200 dark:border-studio-800">
             <div className="w-6 h-6 rounded-lg bg-studio-950 dark:bg-white text-white dark:text-studio-950 font-bold text-[11px] tracking-tighter flex items-center justify-center shadow-xs">
               MR1
             </div>
-            <span className="font-semibold text-xs tracking-tight hidden md:inline">
+            <span className="font-semibold text-xs tracking-tight hidden xl:inline">
               {t(language, 'productName')}
             </span>
           </div>
 
-          {/* Multi-Document Tabs */}
+          {/* Main Application Workspace Navigation: PDF Studio vs تصميم الامتحانات */}
+          <div className="flex items-center bg-studio-100 dark:bg-studio-800 p-0.5 rounded-xl shrink-0 border border-studio-200/70 dark:border-studio-700/70">
+            <button
+              type="button"
+              onClick={() => onChangeMainModule('pdf')}
+              className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                activeMainModule === 'pdf'
+                  ? 'bg-white dark:bg-studio-950 text-blue-600 dark:text-blue-400 shadow-xs'
+                  : 'text-studio-600 dark:text-studio-300 hover:text-studio-900 dark:hover:text-white'
+              }`}
+            >
+              {t(language, 'pdfStudioNav')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeMainModule('exam')}
+              className={`px-2 sm:px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-colors ${
+                activeMainModule === 'exam'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-studio-600 dark:text-studio-300 hover:text-studio-900 dark:hover:text-white'
+              }`}
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>تصميم الامتحانات</span>
+            </button>
+          </div>
+
+          {/* Multi-Document Tabs (Visible in PDF Editor mode) */}
+          {activeMainModule === 'pdf' && (
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
             {documents.map((d) => {
               const isActive = activeDoc?.id === d.id;
@@ -236,6 +271,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
+          )}
         </div>
 
         {/* Right Global Status & Preferences */}
@@ -334,10 +370,21 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Row 2: Document Workspace Controls (Sidebar, File Actions, Page Nav, Zoom, Modes, Export) */}
+      {/* Row 2: Document Workspace Controls (Visible when in PDF Editor mode) */}
+      {activeMainModule === 'pdf' && (
       <div className="h-11 px-3 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
         {/* Left Cluster: Sidebar Toggle + Open PDF + New Notebook */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {activeDoc?.linkedExamId && onJumpToLinkedExam && (
+            <button
+              type="button"
+              onClick={() => onJumpToLinkedExam(activeDoc.linkedExamId!)}
+              className="px-2.5 py-1.5 rounded-xl bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 hover:bg-indigo-600 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{t(language, 'editInExamDesigner')}</span>
+            </button>
+          )}
           {activeDoc && (
             <button
               type="button"
@@ -567,9 +614,10 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* Responsive Mobile & Tablet Action Sheet Dropdown */}
-      {mobileMenuOpen && activeDoc && (
+      {activeMainModule === 'pdf' && mobileMenuOpen && activeDoc && (
         <>
           <div
             onClick={() => setMobileMenuOpen(false)}
