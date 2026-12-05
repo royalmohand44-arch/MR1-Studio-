@@ -119,8 +119,10 @@ export async function renderCompositePageCanvas(
   const outCanvas = document.createElement('canvas');
   outCanvas.width = Math.max(1, Math.round(orientedW * renderScale));
   outCanvas.height = Math.max(1, Math.round(orientedH * renderScale));
+  outCanvas.setAttribute('dir', 'ltr');
   const ctx = outCanvas.getContext('2d');
   if (!ctx) return outCanvas;
+  ctx.direction = 'ltr';
 
   if (page.sourceType === 'pdf') {
     const srcBytes = getPdfBytesForPage(doc, page);

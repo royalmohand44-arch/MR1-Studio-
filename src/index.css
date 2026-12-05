@@ -15,6 +15,12 @@
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
   }
+
+  /* Critical: Keep all HTML5 canvases strictly LTR so PDF.js CanvasGraphics
+     never inherits RTL direction and scrambles/shifts PDF text glyphs! */
+  canvas {
+    direction: ltr !important;
+  }
 }
 
 /* Custom subtle studio scrollbars */

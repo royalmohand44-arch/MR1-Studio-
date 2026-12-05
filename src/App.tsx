@@ -187,12 +187,13 @@ export const App: React.FC = () => {
     [documents, activeDocId]
   );
 
-  // Sync HTML theme & RTL/LTR attributes
+  // Sync HTML theme & keep <html dir="ltr"> so offscreen HTML5 canvases inside PDF.js
+  // NEVER inherit RTL direction and scramble/flip PDF glyphs! RTL is applied to the UI shell div.
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
-    root.dir = language === 'ar' ? 'rtl' : 'ltr';
+    root.dir = 'ltr';
     root.lang = language;
   }, [theme, language]);
 
@@ -1619,6 +1620,7 @@ export const App: React.FC = () => {
 
   return (
     <div
+      dir={language === 'ar' ? 'rtl' : 'ltr'}
       onDragOver={(e) => {
         e.preventDefault();
         if (!isDraggingFile) setIsDraggingFile(true);
