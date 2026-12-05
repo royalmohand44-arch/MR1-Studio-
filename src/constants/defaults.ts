@@ -1,7 +1,6 @@
 import { PrimaryToolId, StudyCategory, ToolSettings } from '../types/studio';
 
-export const ANDROID_APK_DOWNLOAD_URL =
-  'https://github.com/royalmohand44-arch/MR1-Studio-/releases/download/v2.1.0/MR1-PDF-Studio.apk';
+export const ANDROID_APK_DOWNLOAD_URL = '/MR1-PDF-Studio.apk';
 
 export function isRunningInsideAndroidApk(): boolean {
   return typeof window !== 'undefined' && 'MR1AndroidBridge' in window;
