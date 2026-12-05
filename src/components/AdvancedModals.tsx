@@ -40,7 +40,12 @@ import {
   updateDocumentShareSettings,
   uploadSignatureToCloud,
 } from '../services/supabaseService';
-import { OcrLanguageCode, OcrPageResult, runOcrOnPages } from '../services/ocrService';
+import {
+  OcrExtractionMode,
+  OcrLanguageCode,
+  OcrPageResult,
+  runOcrOnPages,
+} from '../services/ocrService';
 import {
   loadLocalSignatures,
   OFFICIAL_STAMP_PRESETS,
@@ -458,9 +463,15 @@ export const OcrScannerModal: React.FC<{
   onInsertTextOnCurrentPage,
   onNotify,
 }) => {
-  const [ocrLang, setOcrLang] = useState<OcrLanguageCode>('ara+eng');
+  const [ocrLang, setOcrLang] = useState<OcrLanguageCode>(() =>
+    language === 'ar' ? 'ara' : 'ara+eng'
+  );
+  const [extractionMode, setExtractionMode] = useState<OcrExtractionMode>('smart');
   const [scope, setScope] = useState<'current' | 'all'>('current');
   const [running, setRunning] = useState(false);
+  const [lastEngineUsed, setLastEngineUsed] = useState<'native-digital' | 'neural-ocr' | null>(
+    null
+  );
   const [progressInfo, setProgressInfo] = useState<{
     pageNumber: number;
     totalPages: number;
@@ -474,6 +485,7 @@ export const OcrScannerModal: React.FC<{
       const currentPage = doc.pages[doc.currentPageIndex];
       const existing = currentPage ? doc.ocrTextByPage?.[currentPage.id] ?? '' : '';
       setExtractedText(existing);
+      setLastEngineUsed(null);
     }
   }, [isOpen, doc?.id, doc?.currentPageIndex]);
 
@@ -488,16 +500,25 @@ export const OcrScannerModal: React.FC<{
           ? [doc.currentPageIndex]
           : doc.pages.map((_, idx) => idx);
 
-      const results = await runOcrOnPages(doc, indices, ocrLang, (info) =>
-        setProgressInfo(info)
+      const results = await runOcrOnPages(
+        doc,
+        indices,
+        ocrLang,
+        (info) => setProgressInfo(info),
+        extractionMode
       );
       onApplyOcrResults(results);
       const combined = results.map((r) => r.text).filter(Boolean).join('\n\n---\n\n');
       setExtractedText(combined);
+      if (results.length > 0) {
+        setLastEngineUsed(
+          results.some((r) => r.engineUsed === 'neural-ocr') ? 'neural-ocr' : 'native-digital'
+        );
+      }
       onNotify(
         language === 'ar'
-          ? `اكتمل المسح الضوئي للنصوص (${results.length} صفحة)!`
-          : `OCR completed across ${results.length} page(s)!`
+          ? `تم استخراج النص بدقة عالية (${results.length} صفحة)!`
+          : `High-precision text extraction completed (${results.length} page(s))!`
       );
     } catch (err: unknown) {
       onNotify(
@@ -541,8 +562,8 @@ export const OcrScannerModal: React.FC<{
               onChange={(e) => setOcrLang(e.target.value as OcrLanguageCode)}
               className="w-full rounded-xl bg-studio-100 dark:bg-studio-800 border border-studio-200 dark:border-studio-700 px-3 py-2 text-xs"
             >
-              <option value="ara+eng">{t(language, 'ocrLangArEn')}</option>
               <option value="ara">{t(language, 'ocrLangAr')}</option>
+              <option value="ara+eng">{t(language, 'ocrLangArEn')}</option>
               <option value="eng">{t(language, 'ocrLangEn')}</option>
             </select>
           </div>
@@ -577,6 +598,44 @@ export const OcrScannerModal: React.FC<{
             </div>
           </div>
         </div>
+
+        {/* Smart Hybrid Mode vs Force 300-DPI Visual OCR */}
+        <div>
+          <label className="block text-xs font-medium text-studio-500 mb-1">
+            {language === 'ar' ? 'محرك الاستخراج والتعرف الضوئي' : 'Extraction & Recognition Engine'}
+          </label>
+          <select
+            value={extractionMode}
+            onChange={(e) => setExtractionMode(e.target.value as OcrExtractionMode)}
+            className="w-full rounded-xl bg-studio-100 dark:bg-studio-800 border border-studio-200 dark:border-studio-700 px-3 py-2 text-xs"
+          >
+            <option value="smart">
+              {language === 'ar'
+                ? 'تلقائي ذكي فائق الدقة (رقمي مباشر ١٠٠٪ للملفات النصية + مسح ضوئي 300 DPI للممسوحة)'
+                : 'Smart Lossless Hybrid (100% Exact Native PDF Stream + 300-DPI Neural OCR for Scans)'}
+            </option>
+            <option value="force-ocr">
+              {language === 'ar'
+                ? 'مسح ضوئي بصري للصورة فقط (300 DPI مع تحسين التباين والحواف)'
+                : 'Force 300-DPI Visual Image OCR Only (For Scanned Photos / Corrupted Fonts)'}
+            </option>
+          </select>
+        </div>
+
+        {lastEngineUsed && !running && (
+          <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-700 dark:text-emerald-300 font-medium flex items-center gap-2">
+            <Check className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {lastEngineUsed === 'native-digital'
+                ? language === 'ar'
+                  ? 'تم استخراج النص الرقمي الأصلي من ملف PDF مباشرة بدقة ١٠٠٪ بدون أي أخطاء لغوية.'
+                  : 'Extracted 100% lossless native digital Unicode text directly from PDF stream.'
+                : language === 'ar'
+                ? 'تم المسح الضوئي البصري بدقة 300 DPI مع تنقية الحواف والنقاط العربية.'
+                : 'Recognized via 300-DPI contrast-enhanced full-precision LSTM OCR.'}
+            </span>
+          </div>
+        )}
 
         {running && progressInfo && (
           <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">

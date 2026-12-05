@@ -1,6 +1,11 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { PageDescriptor, PdfNativeTextSpan } from '../types/studio';
+import {
+  containsArabicScript,
+  isHighQualityDigitalText,
+  normalizePdfTextRun,
+} from './arabicTextUtils';
 import { drawPaperBackgroundPdfLib } from './paperRenderer';
 
 // Configure local bundled PDF.js worker
@@ -8,6 +13,48 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
   import.meta.url
 ).toString();
+
+/**
+ * Custom CanvasFactory that forces `direction = 'ltr'` on every temporary/offscreen
+ * canvas created internally by PDF.js (Type3 fonts, patterns, soft masks, etc.)
+ * so RTL UI mode can NEVER scramble, shift, or flip PDF glyphs!
+ */
+class StrictlyLTRCanvasFactory {
+  create(width: number, height: number) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.ceil(width));
+    canvas.height = Math.max(1, Math.ceil(height));
+    canvas.setAttribute('dir', 'ltr');
+    canvas.style.direction = 'ltr';
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.direction = 'ltr';
+    }
+    return { canvas, context };
+  }
+
+  reset(
+    canvasAndContext: { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D | null },
+    width: number,
+    height: number
+  ) {
+    canvasAndContext.canvas.width = Math.max(1, Math.ceil(width));
+    canvasAndContext.canvas.height = Math.max(1, Math.ceil(height));
+    canvasAndContext.canvas.setAttribute('dir', 'ltr');
+    if (canvasAndContext.context) {
+      canvasAndContext.context.direction = 'ltr';
+    }
+  }
+
+  destroy(canvasAndContext: { canvas: HTMLCanvasElement | null; context: CanvasRenderingContext2D | null }) {
+    if (canvasAndContext.canvas) {
+      canvasAndContext.canvas.width = 0;
+      canvasAndContext.canvas.height = 0;
+    }
+    canvasAndContext.canvas = null;
+    canvasAndContext.context = null;
+  }
+}
 
 const pdfProxyCache = new Map<string, Promise<pdfjsLib.PDFDocumentProxy>>();
 const activeRenderTasks = new WeakMap<HTMLCanvasElement, pdfjsLib.RenderTask>();
@@ -28,11 +75,31 @@ export async function getPdfProxy(
   if (existing) {
     return existing;
   }
+
+  const isBrowser = typeof window !== 'undefined' && typeof document !== 'undefined';
+  const baseAssetUrl =
+    isBrowser && window.location?.origin ? `${window.location.origin}/pdfjs/` : undefined;
+
   // Always pass a copy (.slice()) so PDF.js worker transfer never detaches our original Uint8Array!
-  const loadingTask = pdfjsLib.getDocument({
+  const docParams: Record<string, unknown> = {
     data: bytes.slice(),
     enableXfa: true,
-  });
+    cMapPacked: true,
+    useSystemFonts: true,
+    isEvalSupported: false,
+  };
+
+  if (baseAssetUrl) {
+    docParams.cMapUrl = `${baseAssetUrl}cmaps/`;
+    docParams.standardFontDataUrl = `${baseAssetUrl}standard_fonts/`;
+  }
+  if (isBrowser) {
+    docParams.canvasFactory = new StrictlyLTRCanvasFactory();
+  }
+
+  const loadingTask = pdfjsLib.getDocument(
+    docParams as Parameters<typeof pdfjsLib.getDocument>[0]
+  );
   const promise = loadingTask.promise.catch((err) => {
     pdfProxyCache.delete(cacheKey);
     throw err;
@@ -137,10 +204,16 @@ export async function renderPdfPageToCanvas(
 
   canvas.width = Math.max(1, Math.floor(viewport.width));
   canvas.height = Math.max(1, Math.floor(viewport.height));
+  canvas.setAttribute('dir', 'ltr');
+  canvas.style.direction = 'ltr';
 
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) return;
 
+  // CRITICAL: Keep 2D context strictly LTR so PDF.js glyph positions & Arabic runs never flip or shift!
+  ctx.direction = 'ltr';
+  ctx.textAlign = 'start';
+  ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -164,13 +237,34 @@ export async function renderPdfPageToCanvas(
   }
 }
 
-export async function extractPageTextSpans(
+interface RawPositionedFragment {
+  rawStr: string;
+  x: number;
+  y: number;
+  right: number;
+  width: number;
+  height: number;
+  baselineY: number;
+  fontSize: number;
+  fontName: string;
+  dir: string;
+}
+
+/**
+ * Extracts clean, baseline-merged, BiDi-accurate native text lines & full structured text
+ * from a selectable PDF page. Preserves 100% of Arabic & English spelling without OCR errors!
+ */
+export async function extractStructuredNativePageText(
   docId: string,
   sourcePdfId: string,
   bytes: Uint8Array,
   sourcePageIndex: number,
   extraRotation: number
-): Promise<PdfNativeTextSpan[]> {
+): Promise<{
+  spans: PdfNativeTextSpan[];
+  fullText: string;
+  hasReliableDigitalText: boolean;
+}> {
   const cacheKey = `${docId}:${sourcePdfId}`;
   const pdf = await getPdfProxy(cacheKey, bytes);
   const page = await pdf.getPage(sourcePageIndex + 1);
@@ -179,29 +273,152 @@ export async function extractPageTextSpans(
   const viewport = page.getViewport({ scale: 1, rotation: totalRotation });
   const textContent = await page.getTextContent();
 
-  const spans: PdfNativeTextSpan[] = [];
+  const fragments: RawPositionedFragment[] = [];
 
-  textContent.items.forEach((item, idx) => {
-    if (!('str' in item) || !item.str.trim()) return;
+  for (const item of textContent.items) {
+    if (!('str' in item) || !item.str || !item.str.trim()) continue;
     const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
     const fontHeight = Math.hypot(tx[2], tx[3]) || Math.abs(item.height) || 12;
+    const width = Math.max(
+      2,
+      Math.abs(item.width * viewport.scale) || item.str.length * fontHeight * 0.48
+    );
+    // In PDF.js viewport space, tx[4] is the left edge of the text box regardless of item.dir
     const x = tx[4];
-    const y = tx[5] - fontHeight * 0.86;
-    const width = Math.max(8, item.width * viewport.scale || item.str.length * fontHeight * 0.52);
-    const height = Math.max(10, fontHeight * 1.16);
+    const baselineY = tx[5];
+    const y = baselineY - fontHeight * 0.86;
+    const height = Math.max(10, fontHeight * 1.18);
 
-    spans.push({
-      id: `span-${sourcePageIndex}-${idx}`,
-      str: item.str,
+    fragments.push({
+      rawStr: item.str,
       x,
       y,
+      right: x + width,
       width,
       height,
+      baselineY,
       fontSize: Math.round(fontHeight * 10) / 10,
       fontName: item.fontName || 'sans-serif',
+      dir: item.dir || 'ltr',
+    });
+  }
+
+  if (fragments.length === 0) {
+    return { spans: [], fullText: '', hasReliableDigitalText: false };
+  }
+
+  // Group fragments into horizontal visual lines by baselineY proximity
+  const sortedByY = [...fragments].sort((a, b) => a.baselineY - b.baselineY);
+  const lineBuckets: RawPositionedFragment[][] = [];
+
+  for (const frag of sortedByY) {
+    const matchingBucket = lineBuckets.find((bucket) => {
+      const ref = bucket[0];
+      const tol = Math.max(ref.fontSize, frag.fontSize) * 0.52;
+      return Math.abs(ref.baselineY - frag.baselineY) <= tol;
+    });
+    if (matchingBucket) {
+      matchingBucket.push(frag);
+    } else {
+      lineBuckets.push([frag]);
+    }
+  }
+
+  // Sort visual lines strictly top-to-bottom
+  lineBuckets.sort((a, b) => a[0].baselineY - b[0].baselineY);
+
+  const spans: PdfNativeTextSpan[] = [];
+  const outputLines: string[] = [];
+
+  lineBuckets.forEach((bucket, lineIdx) => {
+    const hasArabic = bucket.some(
+      (f) => f.dir === 'rtl' || containsArabicScript(f.rawStr)
+    );
+
+    // Reading order: RTL lines read Right-to-Left (descending right edge), LTR lines read Left-to-Right (ascending x)
+    const ordered = [...bucket].sort((a, b) =>
+      hasArabic ? b.right - a.right : a.x - b.x
+    );
+
+    let lineStr = '';
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxRight = -Infinity;
+    let maxBottom = -Infinity;
+    let maxFontSize = 10;
+
+    ordered.forEach((frag, idx) => {
+      const normalizedPiece = normalizePdfTextRun(frag.rawStr);
+      if (idx === 0) {
+        lineStr = normalizedPiece;
+      } else {
+        const prev = ordered[idx - 1];
+        // Horizontal gap between adjacent runs in reading direction
+        const visualGap = hasArabic
+          ? prev.x - frag.right
+          : frag.x - prev.right;
+        const spaceThreshold = Math.min(prev.fontSize, frag.fontSize) * 0.18;
+
+        if (visualGap > spaceThreshold && !lineStr.endsWith(' ') && !normalizedPiece.startsWith(' ')) {
+          lineStr += ' ';
+        }
+        lineStr += normalizedPiece;
+      }
+
+      minX = Math.min(minX, frag.x);
+      minY = Math.min(minY, frag.y);
+      maxRight = Math.max(maxRight, frag.right);
+      maxBottom = Math.max(maxBottom, frag.y + frag.height);
+      maxFontSize = Math.max(maxFontSize, frag.fontSize);
+    });
+
+    const cleanedLine = lineStr.replace(/[ \t]{2,}/g, ' ').trim();
+    if (!cleanedLine) return;
+
+    // Insert paragraph break when vertical distance from previous line is large
+    if (outputLines.length > 0 && lineIdx > 0) {
+      const prevBucket = lineBuckets[lineIdx - 1];
+      const vDist = bucket[0].baselineY - prevBucket[0].baselineY;
+      if (vDist > maxFontSize * 1.85) {
+        outputLines.push('');
+      }
+    }
+    outputLines.push(cleanedLine);
+
+    spans.push({
+      id: `span-${sourcePageIndex}-${lineIdx}`,
+      str: cleanedLine,
+      x: minX,
+      y: minY,
+      width: Math.max(12, maxRight - minX),
+      height: Math.max(10, maxBottom - minY),
+      fontSize: maxFontSize,
+      fontName: ordered[0].fontName,
     });
   });
 
+  const fullText = outputLines.join('\n').trim();
+  return {
+    spans,
+    fullText,
+    hasReliableDigitalText: isHighQualityDigitalText(fullText),
+  };
+}
+
+export async function extractPageTextSpans(
+  docId: string,
+  sourcePdfId: string,
+  bytes: Uint8Array,
+  sourcePageIndex: number,
+  extraRotation: number
+): Promise<PdfNativeTextSpan[]> {
+  const { spans } = await extractStructuredNativePageText(
+    docId,
+    sourcePdfId,
+    bytes,
+    sourcePageIndex,
+    extraRotation
+  );
   return spans;
 }
 

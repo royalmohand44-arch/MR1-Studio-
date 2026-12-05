@@ -37,6 +37,7 @@ import {
 import { t } from '../i18n/translations';
 import { STUDY_CATEGORY_META } from '../constants/defaults';
 import { extractPageFormWidgets } from '../services/acroFormService';
+import { containsArabicScript } from '../services/arabicTextUtils';
 import { drawPaperBackgroundCanvas } from '../services/paperRenderer';
 import {
   extractPageTextSpans,
@@ -1594,13 +1595,14 @@ export const PageSurface: React.FC<PageSurfaceProps> = ({
 
     const maxZ = annotations.reduce((m, a) => Math.max(m, a.zIndex), 0);
     const now = Date.now();
+    const isAr = containsArabicScript(span.str);
     const patch: TextAnnotation = {
       id: `pdfpatch-${crypto.randomUUID()}`,
       type: 'text',
-      x: Math.max(0, span.x - 2),
+      x: Math.max(0, span.x - 3),
       y: Math.max(0, span.y - 2),
-      width: Math.max(48, span.width + 18),
-      height: Math.max(18, span.height + 6),
+      width: Math.max(54, span.width + 16),
+      height: Math.max(20, span.height + 6),
       rotation: 0,
       opacity: 1,
       locked: false,
@@ -1609,13 +1611,13 @@ export const PageSurface: React.FC<PageSurfaceProps> = ({
       createdAt: now,
       updatedAt: now,
       text: span.str,
-      fontFamily: '"Inter", system-ui, sans-serif',
+      fontFamily: isAr ? '"Cairo", "Amiri", sans-serif' : '"Inter", system-ui, sans-serif',
       fontSize: Math.max(9, Math.round(span.fontSize)),
       fontWeight: span.fontName.toLowerCase().includes('bold') ? 'bold' : 'normal',
       fontStyle: span.fontName.toLowerCase().includes('italic') ? 'italic' : 'normal',
       textDecoration: 'none',
-      textAlign: 'left',
-      direction: 'auto',
+      textAlign: isAr ? 'right' : 'left',
+      direction: isAr ? 'rtl' : 'ltr',
       color: '#111827',
       backgroundColor: page.paperColor || '#ffffff',
       backgroundOpacity: 1, // Opaque mask cleanly covers original PDF text!
@@ -1667,6 +1669,7 @@ export const PageSurface: React.FC<PageSurfaceProps> = ({
   return (
     <div
       ref={containerRef}
+      dir="ltr"
       data-page-index={pageIndex}
       style={{ width: cssWidth, height: cssHeight }}
       onPointerDown={handlePointerDown}
